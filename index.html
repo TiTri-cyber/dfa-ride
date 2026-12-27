@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <!--
 DFA Ride: steers a smart trainer so that DFA alpha 1 stays near a target.
-The DFA calculation and the Bluetooth formats are adapted from Kurbelwerk
+The heartbeat repair and the Bluetooth formats are adapted from Kurbelwerk
 (https://github.com/auckenth/kurbelwerk), used under the MIT License:
 
 MIT License. Copyright (c) 2026 Thomas Auckenthaler
@@ -98,10 +98,11 @@ svg{display:block;width:100%;height:170px}svg text{fill:var(--soft);font-size:13
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <p class="soft">Close TrainerDay and any other app using the trainer first. Keep this page open and in front for the whole ride. Record the ride on your watch as usual.</p>
 <button class="quiet" id="demo">Try it without a trainer (demo)</button>
+<p class="soft">Version 3</p>
 </main></section>
 
 <section id="ride" hidden><main>
-<div id="field"><div id="state">Get ready</div><div id="a1">--</div><p id="why"></p></div>
+<div id="field"><div id="state">Get ready</div><div id="a1">--</div><div id="art" style="font-size:20px;font-weight:650;font-variant-numeric:tabular-nums">Artifacts --</div><p id="why"></p></div>
 <div id="warn" role="alert"></div>
 <div class="nums">
 <div><b id="nT">--</b><span>Target W</span></div><div><b id="nP">--</b><span>Your W (3 s)</span></div>
@@ -111,7 +112,13 @@ svg{display:block;width:100%;height:170px}svg text{fill:var(--soft);font-size:13
 <div class="row"><button id="wDown">−5 W</button><button id="wUp">+5 W</button></div>
 <div class="row" style="margin-top:10px"><button id="dDown">DFA goal −</button><b id="goal" style="font-size:22px;width:64px;text-align:center"></b><button id="dUp">DFA goal +</button></div>
 <svg id="chart" role="img" aria-label="DFA and target power over the ride"></svg>
-<div class="row"><button id="pause">Pause</button><button id="skip">Next step</button><button id="stop">End ride</button></div>
+<div class="row"><button id="back">◀ Back</button><button id="pause">Pause</button><button id="skip">Next ▶</button></div>
+<div class="row" style="margin-top:10px"><button id="editBtn" aria-expanded="false">Settings</button><button id="stop">End ride</button></div>
+<div id="edit" hidden><h2>Change this ride</h2><p class="soft">The ride keeps going while you edit. Nothing changes until you tap Apply.</p>
+<div class="grid" id="eFields"></div>
+<h2>Steps</h2><p class="soft">Length in minutes. Ticked steps follow DFA.</p><ol class="steps" id="eSteps"></ol>
+<p id="eErr" role="alert" style="color:#ffb4ab"></p>
+<div class="row"><button id="eApply" style="background:var(--go);color:#101418">Apply</button><button id="eCancel">Cancel</button></div></div>
 <div id="confirm" hidden><p>End this ride? The trainer is released.</p><div class="row"><button id="yes">End it</button><button id="no">Keep riding</button></div></div>
 <h2>Changes</h2><ul id="log"></ul>
 </main></section>
@@ -124,15 +131,19 @@ svg{display:block;width:100%;height:170px}svg text{fill:var(--soft);font-size:13
 const median = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 
-/* ---- DFA alpha 1 of the last two minutes (adapted from Kurbelwerk) ---- */
-const WINDOW_MS = 120000, MIN_MS = 90000, MAX_GAP_S = 5, HALF_LIFE_S = 40, DIP = .06, DIP_PAD = 15, DIP_REF = 80, MIN_BEATS = 80;
+/* ---- DFA alpha 1 of the last two minutes ----
+   Follows the settings of the threshold studies (Rogers et al. 2021, Front Physiol 11:596567, done in Kubios):
+   two-minute window, smoothness priors detrending with lambda 500 (Tarvainen et al. 2002), then DFA (Peng et al. 1995)
+   with every box size from 4 to 16 beats. Boxes overlap, which gives the same average but a steadier number.
+   Picking out and repairing bad beats is adapted from Kurbelwerk. */
+const WINDOW_MS = 120000, MAX_GAP_S = 5, LAMBDA = 500, MIN_BEATS = 80;
 function recentBeats(rr) {            // rr: [unix seconds, RR in ms]
   const out = []; let sum = 0;
   for (let i = rr.length - 1; i >= 0 && sum < WINDOW_MS; i--) {
     if (i < rr.length - 1 && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) break;
     out.push(rr[i][1]); sum += rr[i][1];
   }
-  return sum >= MIN_MS ? out.reverse() : null;
+  return sum >= WINDOW_MS ? out.reverse() : null;
 }
 function repair(raw) {
   const rr = []; let bad = 0;
@@ -149,13 +160,18 @@ function repair(raw) {
   }
   return { rr, artifacts: bad / raw.length };
 }
-function dips(rr) {
-  const skip = new Uint8Array(rr.length);
-  rr.forEach((_, i) => {
-    const here = median(rr.slice(Math.max(0, i - 2), i + 3)), around = median(rr.slice(Math.max(0, i - DIP_REF), i + DIP_REF + 1));
-    if (Math.abs(here / around - 1) > DIP) skip.fill(1, Math.max(0, i - DIP_PAD), i + DIP_PAD + 1);
-  });
-  return skip;
+/* The slow trend of x: solves (I + lambda^2 D'D) z = x, D being second differences, by banded LDL' */
+function trend(x) {
+  const n = x.length, L = LAMBDA * LAMBDA, a = Array(n).fill(1), b = Array(n).fill(0), c = Array(n).fill(0), d = [], e = [], f = [], z = [];
+  for (let r = 0; r < n - 2; r++) { a[r] += L; a[r + 1] += 4 * L; a[r + 2] += L; b[r] -= 2 * L; b[r + 1] -= 2 * L; c[r] += L; }
+  for (let i = 0; i < n; i++) {
+    d[i] = a[i] - (i > 0 ? d[i - 1] * e[i - 1] ** 2 : 0) - (i > 1 ? d[i - 2] * f[i - 2] ** 2 : 0);
+    e[i] = (b[i] - (i > 0 ? d[i - 1] * e[i - 1] * f[i - 1] : 0)) / d[i]; f[i] = c[i] / d[i];
+    z[i] = x[i] - (i > 0 ? e[i - 1] * z[i - 1] : 0) - (i > 1 ? f[i - 2] * z[i - 2] : 0);
+  }
+  for (let i = 0; i < n; i++) z[i] /= d[i];
+  for (let i = n - 2; i >= 0; i--) z[i] -= e[i] * z[i + 1] + (i < n - 2 ? f[i] * z[i + 2] : 0);
+  return z;
 }
 function residual(y, s, n) {
   const mx = (n - 1) / 2; let my = 0, sxy = 0, sxx = 0, syy = 0;
@@ -166,26 +182,20 @@ function residual(y, s, n) {
 }
 function dfaAlpha1(raw) {
   if (raw.length < MIN_BEATS) return null;
-  const { rr, artifacts } = repair(raw), skip = dips(rr), used = rr.filter((_, i) => !skip[i]);
-  if (used.length < MIN_BEATS) return null;
-  const avg = mean(used), y = [], skipped = [0], weight = [], pts = [];
-  rr.forEach((x, i) => { y.push((y[i - 1] ?? 0) + x - avg); skipped.push(skipped[i] + skip[i]); });
-  for (let i = rr.length - 1, age = 0; i >= 0; age += rr[i--] / 1000) weight[i] = 2 ** (-age / HALF_LIFE_S);
+  const { rr, artifacts } = repair(raw), avg = mean(rr), x = rr.map(v => v - avg), slow = trend(x), flat = x.map((v, i) => v - slow[i]), m = mean(flat), y = [], pts = [];
+  flat.forEach((v, i) => y.push((y[i - 1] ?? 0) + v - m));
   for (let n = 4; n <= 16; n++) {
-    let sum = 0, total = 0;
-    for (let k = 0; k + n <= y.length; k++) {
-      if (skipped[k + n] > skipped[k]) continue;
-      const w = weight[k + (n >> 1)]; sum += w * residual(y, k, n); total += w;
-    }
+    let sum = 0, k = 0;
+    for (; k + n <= y.length; k++) sum += residual(y, k, n);
     if (!(sum > 0)) return null;
-    pts.push([Math.log(n), Math.log(sum / total) / 2]);
+    pts.push([Math.log(n), Math.log(sum / k) / 2]);
   }
   const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1]));
   return { alpha: pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0), artifacts };
 }
 
 /* ---- The controller: decides the watts of a DFA step, once a second ---- */
-const MAX_ARTIFACTS = .05;    // more corrected beats than this: DFA is not trusted
+const MAX_ARTIFACTS = .03;    // more corrected beats than this: DFA is not trusted
 const BAND = .07;             // this close to the target counts as on target
 const SETTLE_S = 600;         // DFA reads low and restless early in a ride: only the floor and heart rate act before this
 const STEP_WAIT_S = 150;      // after a step begins, a pause or a change: DFA covers two minutes, so wait for it
@@ -429,7 +439,7 @@ function begin(from) {
   const s = from ? from.s : settings(); if (!s) return;
   if (!demo && !dev.t.on) return say('Connect the trainer first.'); if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
   R = { s, steps: from ? from.steps : steps(s), i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, c: new Controller(s), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, idle: 0, since: 0, dfa: null, over: false };
-  if (from) { R.c.watts = from.watts; R.c.reset(R.el); } live.rr = []; $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
+  if (from) { R.c.watts = from.watts; R.c.reset(R.el); } live.rr = []; editor(false); $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
   lastSec = Math.floor(Date.now() / 1000); clearInterval(timer); timer = setInterval(poll, 250); wake(); draw(); chart();
 }
 function poll() {
@@ -441,7 +451,10 @@ function second() {
   if (demo) { const r = demo.r.step(demo.cmd); onBike(r); onHeart(r); }
   const cad = fresh(live.cadence, live.cAt), pw = fresh(live.power, live.pAt), hr = fresh(live.hr, live.hAt, 6);
   live.p3.push(pw ?? 0); if (live.p3.length > 3) live.p3.shift();
-  const pedal = cad != null ? cad > 25 : (pw ?? 0) > 25;
+  // No power also means stopped, because a trainer can go on reporting cadence for a while. After such a stop, wait for
+  // the cadence to drop or for real power before riding on, or the ride would start again by itself.
+  if (cad == null || cad <= 25 || (pw ?? 0) >= 5) R.linger = false; else if (R.riding && pw != null) R.linger = true;
+  const pedal = cad != null ? cad > 25 && !R.linger : (pw ?? 0) > 25;
   R.idle = pedal ? 0 : R.idle + 1;
   if (!R.riding && pedal && !R.held) { R.riding = true; R.since = 0; R.c.reset(R.el); live.rr = []; }
   if (R.riding && (R.idle >= 3 || R.held)) R.riding = false;
@@ -455,6 +468,8 @@ function second() {
   if (R.t >= s.dur) nextStep();
   if (!R.over && !demo && R.el % 10 === 0) store.set('ride', { at: Date.now(), s: R.s, steps: R.steps, i: R.i, t: R.t, el: R.el, watts: R.c.watts, log: R.log.slice(-60), data: R.data.filter((_, i) => i % 5 === 0) });
 }
+/* like a music player: the first tap restarts the step, a second tap goes to the one before */
+function prevStep() { if (R.t <= 10 && R.i > 0) R.i--; R.t = 0; R.c.reset(R.el); }
 function nextStep() { if (R.i + 1 >= R.steps.length) return finish(); R.i++; R.t = 0; R.c.reset(R.el); }
 function note(t) { R.log.push([R.el, t]); logs($('log'), R.log.slice(-12)); }
 const logs = (ul, l) => ul.replaceChildren(...[...l].reverse().map(([t, x]) => { const li = document.createElement('li'); li.textContent = `${clock(t)}  ${x}`; return li; }));
@@ -462,12 +477,13 @@ function draw() {
   if (!R || R.over) return; const s = R.steps[R.i], c = R.c, a = s.dfa && c.med != null ? c.med : R.dfa?.alpha, hr = fresh(live.hr, live.hAt, 6), cad = fresh(live.cadence, live.cAt);
   const bad = R.dfa && R.dfa.artifacts > MAX_ARTIFACTS;
   $('a1').textContent = a != null && !bad ? a.toFixed(2) : '--';
+  $('art').textContent = R.dfa ? `Artifacts ${(R.dfa.artifacts * 100).toFixed(1)}%${bad ? ' (too many)' : ''}` : 'Artifacts --';
   let k = 'idle', t = s.dfa ? 'Reading DFA' : s.name;
-  if (!R.riding) t = R.held ? 'Paused' : 'Pedal to start'; else if (a != null && !bad && s.dfa) [k, t] = a < c.floor ? ['floor', 'Under your floor'] : a < c.target - BAND ? ['low', 'Below target'] : a > c.target + BAND ? ['easy', 'Above target'] : ['on', 'On target'];
+  if (!R.riding) t = R.held ? 'Paused' : R.el ? 'Auto-paused' : 'Pedal to start'; else if (a != null && !bad && s.dfa) [k, t] = a < c.floor ? ['floor', 'Under your floor'] : a < c.target - BAND ? ['low', 'Below target'] : a > c.target + BAND ? ['easy', 'Above target'] : ['on', 'On target'];
   $('field').style.background = `var(--${k})`; $('state').textContent = t;
-  $('why').textContent = !R.riding ? (R.held ? 'The trainer is released.' : 'The ride starts when you turn the pedals.') : s.dfa ? c.text : `${s.name}: planned power. DFA does not steer this step.`;
+  $('why').textContent = !R.riding ? (R.held ? 'The trainer is released. Tap Resume to go on.' : R.el ? 'Start pedaling to carry on.' : 'The ride starts when you turn the pedals.') : s.dfa ? c.text : `${s.name}: planned power. DFA does not steer this step.`;
   $('nT').textContent = goalWatts(); $('nP').textContent = Math.round(mean(live.p3.length ? live.p3 : [0])); $('nH').textContent = hr ?? '--'; $('hLab').textContent = `Heart rate (limit ${c.hrcap})`; $('nC').textContent = cad == null ? '--' : Math.round(cad);
-  $('nL').textContent = clock(s.dur - R.t); $('stepName').textContent = `Left in ${s.name} (${R.i + 1} of ${R.steps.length})`; $('nE').textContent = clock(R.el); $('goal').textContent = c.target.toFixed(2);
+  $('skip').disabled = R.i + 1 >= R.steps.length; $('nL').textContent = clock(s.dur - R.t); $('stepName').textContent = `Left in ${s.name} (${R.i + 1} of ${R.steps.length})`; $('nE').textContent = clock(R.el); $('goal').textContent = c.target.toFixed(2);
   $('pause').textContent = R.held ? 'Resume' : 'Pause'; $('wDown').disabled = $('wUp').disabled = !s.dfa;
   $('warn').textContent = demo ? 'Demo: a pretend rider, running at normal speed.' : !dev.t.on ? 'Trainer lost. Reconnecting…' : !dev.h.on ? 'Strap lost. Holding the power while it reconnects.' : trainerError;
 }
@@ -480,16 +496,58 @@ function chart(data = R.data) {
 }
 function finish() {
   if (!R || R.over) return; R.over = true; clearInterval(timer); release(); store.set('ride', null); try { lock?.release(); } catch {}
-  const d = R.data.filter(x => x[7]), a = d.filter(x => x[5] != null && x[6] <= 5).map(x => x[5]), av = i => { const v = d.map(x => x[i]).filter(x => x != null); return v.length ? Math.round(mean(v)) : '--'; };
-  $('sum').textContent = `${clock(R.el)} ridden. ` + (a.length ? `In the DFA part: average DFA ${mean(a).toFixed(2)}, ${Math.round(a.filter(x => x >= R.c.floor).length / a.length * 100)}% of the time at or above ${R.c.floor.toFixed(2)}, ${av(2)} W and ${av(4)} bpm on average. Last target ${R.c.watts} W.` : 'No DFA was recorded.');
-  logs($('log2'), R.log); $('ride').hidden = true; $('done').hidden = false; $('confirm').hidden = true; scrollTo(0, 0);
+  const d = R.data.filter(x => x[7]), a = d.filter(x => x[5] != null && x[6] <= 3).map(x => x[5]), av = i => { const v = d.map(x => x[i]).filter(x => x != null); return v.length ? Math.round(mean(v)) : '--'; };
+  $('sum').textContent = `${clock(R.el)} ridden. ` + (a.length ? `In the DFA part: average DFA ${mean(a).toFixed(2)}, ${Math.round(a.filter(x => x >= R.c.floor).length / a.length * 100)}% of the time at or above ${R.c.floor.toFixed(2)}, ${av(2)} W and ${av(4)} bpm on average. Artifacts averaged ${mean(d.filter(x => x[6] != null).map(x => x[6])).toFixed(1)}%. Last target ${R.c.watts} W.` : 'No DFA was recorded.');
+  logs($('log2'), R.log); $('ride').hidden = true; $('done').hidden = false; $('confirm').hidden = true; editor(false); scrollTo(0, 0);
 }
 $('go').onclick = () => { demo = null; begin(); };
 $('demo').onclick = () => { demo = { r: new Rider(155), cmd: 60 }; begin(); };
 $('wDown').onclick = () => { R.c.manual(-5, R.el); note(`You: ${R.c.watts} W`); draw(); }; $('wUp').onclick = () => { R.c.manual(5, R.el); note(`You: ${R.c.watts} W`); draw(); };
-const aim = d => { const c = R.c; c.target = Math.round(Math.min(1.4, Math.max(c.floor + .05, c.target + d)) * 100) / 100; note(`You: DFA goal ${c.target.toFixed(2)}`); draw(); chart(); };
+const aim = d => { const c = R.c; c.target = Math.round(Math.min(1.4, Math.max(c.floor + .05, c.target + d)) * 100) / 100; R.s.target = c.target; note(`You: DFA goal ${c.target.toFixed(2)}`); draw(); chart(); };
 $('dDown').onclick = () => aim(-.05); $('dUp').onclick = () => aim(.05);
-$('pause').onclick = () => { R.held = !R.held; if (!R.held) R.idle = 0; draw(); }; $('skip').onclick = () => { nextStep(); draw(); };
+$('pause').onclick = () => { R.held = !R.held; if (!R.held) R.idle = 0; draw(); }; $('skip').onclick = () => { if (R.i + 1 < R.steps.length) nextStep(); draw(); }; $('back').onclick = () => { prevStep(); draw(); };
+
+/* ---- settings during the ride ---- */
+const EDIT = [['target', 'DFA target'], ['floor', 'Never stay below'], ['watts', 'DFA power now (W)'], ['hrcap', 'Heart rate limit'], ['min', 'Lowest power (W)'], ['max', 'Highest power (W)']];
+let shown = null;
+const editor = open => { $('edit').hidden = !open; $('editBtn').setAttribute('aria-expanded', open); $('eErr').textContent = ''; if (!open) shown = null; };
+function openEditor() {
+  shown = { watts: String(R.c.watts), steps: R.steps.map(s => String(+(s.dur / 60).toFixed(2))) };
+  $('eFields').replaceChildren(...EDIT.map(([f, name]) => {
+    const l = document.createElement('label'), n = document.createElement('input'), from = $(f === 'watts' ? 'start' : f);
+    n.type = 'number'; n.id = 'e_' + f; n.min = from.min; n.max = from.max; n.step = from.step; n.value = R.c[f]; l.append(name, n); return l;
+  }));
+  $('eSteps').replaceChildren(...R.steps.map((s, i) => {
+    const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'), m = document.createElement('input');
+    l.className = 'check'; c.type = 'checkbox'; c.checked = !!s.dfa; c.id = 'eD' + i; l.append(c, `${i + 1}. ${s.name}${i === R.i ? ' (now)' : ''}`);
+    m.type = 'number'; m.id = 'eM' + i; m.min = 0; m.step = 'any'; m.inputMode = 'decimal'; m.value = shown.steps[i]; m.style.width = '96px'; m.setAttribute('aria-label', `Minutes in step ${i + 1}`);
+    li.append(l, m); return li;
+  }));
+  editor(true); $('edit').scrollIntoView({ block: 'start' });
+}
+function applyEditor() {
+  const v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
+  for (const [f, name] of EDIT) { const el = $('e_' + f), n = Number(el.value); if (el.value === '' || !(n >= Number(el.min) && n <= Number(el.max))) return bad(`${name} should be ${el.min} to ${el.max}.`, el); v[f] = n; }
+  if (v.min >= v.max) return bad('The lowest power must be under the highest power.', $('e_min'));
+  if (v.floor >= v.target) return bad('The "never stay below" number must be under the DFA target.', $('e_floor'));
+  const typed = $('e_watts').value !== shown.watts;
+  if (typed && (v.watts < v.min || v.watts > v.max)) return bad('The power now must be between the lowest and highest power.', $('e_watts'));
+  const durs = R.steps.map((s, i) => $('eM' + i).value === shown.steps[i] ? s.dur : Math.round(Number($('eM' + i).value) * 60));
+  for (let i = 0; i < durs.length; i++) {
+    if (!(durs[i] >= 10 && durs[i] <= 24000)) return bad(`Step ${i + 1} needs a length in minutes.`, $('eM' + i));
+    if (i === R.i && durs[i] <= R.t) return bad(`You have already ridden ${left(R.t)} of step ${i + 1}. Make it longer than that, or use Next.`, $('eM' + i));
+  }
+  const c = R.c, said = [], was = c.watts;
+  for (const [f, name] of EDIT) if (f !== 'watts') { if (c[f] !== v[f]) said.push(`${name.replace(' (W)', '')} ${v[f]}`); c[f] = R.s[f] = v[f]; }
+  c.watts = c.clamp(typed ? v.watts : c.watts); if (c.watts !== was) { said.push(`power ${c.watts} W`); c.reset(R.el); }
+  R.steps.forEach((s, i) => {
+    if (s.dur !== durs[i]) { s.dur = durs[i]; said.push(`step ${i + 1} is ${left(s.dur)}`); }
+    const d = $('eD' + i).checked; if (!!s.dfa !== d) { s.dfa = d; said.push(`step ${i + 1} ${d ? 'follows DFA' : 'holds its planned power'}`); if (i === R.i) c.reset(R.el); }
+  });
+  if (said.length) note(`You: ${said.join(', ')}`);
+  editor(false); draw(); chart(); scrollTo(0, 0);
+}
+$('editBtn').onclick = () => $('edit').hidden ? openEditor() : editor(false); $('eCancel').onclick = () => editor(false); $('eApply').onclick = applyEditor;
 $('stop').onclick = () => { $('confirm').hidden = false; $('confirm').scrollIntoView({ block: 'center' }); }; $('no').onclick = () => { $('confirm').hidden = true; }; $('yes').onclick = finish;
 $('again').onclick = () => { R = null; demo = null; $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); };
 $('csv').onclick = () => {
