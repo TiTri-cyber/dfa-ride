@@ -132,7 +132,7 @@ svg{display:block;width:100%;height:160px}svg text{fill:var(--soft);font-size:13
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 8</p>
+<p class="soft">Version 9</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -311,12 +311,15 @@ class Guard {
   tick(x) {
     const { t, limit } = x, ask = Math.min(x.want, x.abs, x.top ?? Infinity), last = this.last ?? (x.hr == null ? Math.min(ask, x.min) : ask);
     const out = (o, freeze) => {
-      o.watts = Math.round(Math.min(ask, this.cap, freeze ? last : Infinity)); this.last = o.watts;
+      this.allow = Math.min(x.abs, x.top ?? Infinity, this.cap, freeze ? last : Infinity);   // the most that may be sent this second
+      o.watts = Math.round(Math.min(ask, this.allow)); this.last = o.watts;
       if (x.dfa && this.cap < x.want) o.take = o.watts; return o;
     };
     const easeDown = () => { this.cap = Math.min(this.cap, last); this.cap = Math.min(this.cap, Math.max(x.min, this.cap - 2)); };
     if (x.hr == null) {
-      this.gone++; this.hr = []; this.over = 0; this.cap = Math.min(this.cap, last);
+      this.gone++; this.hr = []; this.over = 0;
+      if (this.gone < 3) return out({ busy: 'Waiting for heart rate.' }, true);   // a late packet, or the bike's first data before the strap's: hold, but set no ceiling yet
+      this.cap = Math.min(this.cap, last);
       if (this.gone >= GONE_PAUSE) return { pause: 'No heart rate for two minutes. Check the strap, then tap Resume.' };
       if (this.gone < GONE_EASE) return out({ busy: 'No heart rate. Holding the power; check the strap.' });
       easeDown(); return out({ busy: 'No heart rate. Easing off until the strap is back.', note: this.gone === GONE_EASE ? 'No heart rate: easing off' : '' });
@@ -336,29 +339,59 @@ class Guard {
     }
     // Lift the ceiling again: quickly when heart rate is far under the limit, slowly when it is only just under
     if (this.cap < Infinity && this.hr.length >= GOOD_S - 1 && hr < limit - 5) {
-      if (hr < limit - 15) this.cap += 1; else if (t - this.at >= 60) { this.cap += 5; this.at = t; }
+      if (this.cap >= ask) this.cap = Infinity;
+      else if (x.asks) return out({ busy: `Held at ${Math.round(this.cap)} W, under the plan.`, better: true }, x.stale || x.hr > limit);   // a mode that never raises by itself: the rider decides
+      else if (hr < limit - 15) this.cap += 1; else if (t - this.at >= 60) { this.cap += 5; this.at = t; }
       if (this.cap >= ask) this.cap = Infinity;
     }
     return out({ busy: this.cap < ask && !x.dfa ? `Held at ${Math.round(this.cap)} W, under the plan, until your heart rate allows more.` : '' }, x.stale || x.hr > limit);
   }
 }
+/* One second of control. The guard looks first, then the controller may propose a change, and the guard has the last word:
+   nothing after approve() can raise the watts. x: what Guard.tick takes, plus dfaNow, power, ok and heavy for the controller */
+Guard.prototype.approve = function (w) { return this.last = Math.round(Math.min(w, this.allow)); };
+function drive(guard, controller, x) {
+  const r = guard.tick(x); if (r.pause) return r;
+  if (r.take != null && r.take !== controller.watts) controller.lowered(r.take, x.t);
+  let w = r.watts, change = null;
+  if (x.dfa) change = controller.tick({ t: x.t, dfa: x.dfaNow, hr: x.hr, cadence: x.cad, power: x.power, ok: x.ok && !x.stale, heavy: x.heavy, busy: r.busy });
+  if (change) w = change.to;
+  r.watts = guard.approve(w);
+  if (change && r.watts !== change.to) { controller.watts = r.watts; change = r.watts === change.from ? null : { ...change, to: r.watts }; }
+  r.change = change; return r;
+}
+/* What to send for approved watts: {watts}, or {flat: true} when the trainer can't go that low. Its minimum never raises a target,
+   except in the first seconds of riding, when only the soft start is under it. */
+function deliver(w, cadence, since, bike) {
+  const soft = erg(w, cadence, since); if (soft >= bike.min) return { watts: Math.min(bike.max, soft) };
+  return w >= bike.min && cadence != null && cadence >= 50 ? { watts: Math.min(bike.max, bike.min) } : { flat: true };
+}
 /* The heart rate limit after a hard interval comes down to the easy one over three minutes */
 const FADE_S = 180;
 const fadedLimit = (easy, hard, since) => since == null || since >= FADE_S ? easy : hard - (hard - easy) * since / FADE_S;
 
-/* After a break the watts are held until heart rate and DFA have settled. rows: [heart rate, clean DFA or null], one a
-   second since riding again. before: heart rate just before the break. Returns {state: 'wait' | 'ready' | 'low' | 'late', text} */
-function settling(rows, before, floor) {
-  const n = rows.length, dfa = rows.slice(-60).map(x => x[1]).filter(v => v != null), hr = rows.map(x => x[0]).filter(v => v != null), wait = text => ({ state: n >= 600 ? 'late' : 'wait', text });
+/* After a break the watts are held until heart rate and DFA have settled. rows, one a second since riding again: [heart rate,
+   clean DFA, cadence, watts], null where missing. before: heart rate just before the break.
+   Returns {state, text}: 'wait', 'ready', 'low' (DFA reliably under the floor: ease off) or 'late' (ten minutes and still not settled) */
+function settling(rows, before, floor, limit) {
+  const n = rows.length, wait = text => ({ state: n >= 600 ? 'late' : 'wait', text }), col = (i, from, to) => rows.slice(from, to).map(x => x[i]).filter(v => v != null);
   if (n < 180) return wait(`Too early to tell. At least ${left(180 - n)} more.`);
-  if (dfa.length < 45) return wait('Waiting for clean DFA readings.');
-  const m = median(dfa), now = mean(hr.slice(-30)), was = mean(hr.slice(-90, -60).length ? hr.slice(-90, -60) : [now]), moved = Math.abs(median(dfa.slice(-dfa.length >> 1)) - median(dfa.slice(0, dfa.length >> 1)));
-  if (m < floor) return { state: 'low', text: `DFA ${m.toFixed(2)} is under your floor` };
+  // Missing readings count against it. They are not skipped over.
+  if (col(0, -90).length < 80 || col(0, -5).length < 4) return wait('Waiting for a steady heart rate signal.');
+  const dfa = col(1, -60); if (dfa.length < 45 || col(1, -5).length < 4) return wait('Waiting for clean DFA readings.');
+  const m = median(dfa), now = mean(col(0, -30)), was = mean(col(0, -90, -60)), half = dfa.length >> 1, moved = Math.abs(median(dfa.slice(half)) - median(dfa.slice(0, half)));
+  if (m < floor) return { state: 'low', text: `DFA ${m.toFixed(2)} is under your floor.` };
   if (Math.abs(now - was) > 3) return wait(`Heart rate is still ${now > was ? 'rising' : 'falling'}, at ${Math.round(now)}.`);
-  if (before && n < 480 && now < before - 8) return wait(`Heart rate is ${Math.round(now)}. It was ${Math.round(before)} before the break.`);
+  if (now > limit - 3) return wait(`Heart rate is ${Math.round(now)}, too close to your limit of ${Math.round(limit)}.`);
+  if (before && Math.abs(now - before) > 8 && n < 480) return wait(`Heart rate is ${Math.round(now)}. It was ${Math.round(before)} before the break.`);
+  if (before && now > before + 15) return wait(`Heart rate is ${Math.round(now)}, well above the ${Math.round(before)} before the break.`);
+  const steady = (i, most) => { const a = col(i, -30), b = col(i, -60, -30); return a.length >= 25 && b.length >= 25 && Math.abs(mean(a) - mean(b)) <= most; };
+  if (!steady(2, 8)) return wait('Waiting for a steady cadence.');
+  if (!steady(3, 15)) return wait('Waiting for steady power.');
   if (moved > .1) return wait(`DFA is still moving, at ${m.toFixed(2)}.`);
   return { state: 'ready', text: `Heart rate is steady at ${Math.round(now)} and DFA at ${m.toFixed(2)}.` };
 }
+
 const left = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const clock = s => s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : left(s);
 
@@ -418,7 +451,7 @@ function parseHeart(d) {
   const f = d.getUint8(0), hr = f & 1 ? d.getUint16(1, true) : d.getUint8(1), rr = []; let o = f & 1 ? 3 : 2;
   if (f & 8) o += 2;
   if (f & 16) for (; o + 1 < d.byteLength; o += 2) { const x = d.getUint16(o, true) / 1024 * 1000; if (x >= 200 && x <= 3000) rr.push(x); }   // others can't be heartbeats; the gap they leave is noticed
-  return (f & 4) && !(f & 2) ? { hr: 0, rr: [] } : { hr, rr };                // the strap itself says it has no skin contact
+  return (f & 4) && !(f & 2) ? { hr: 0, rr: [], off: true } : { hr, rr };                // the strap itself says it has no skin contact
 }
 const cmdPower = w => { const d = new DataView(new ArrayBuffer(3)); d.setUint8(0, 5); d.setInt16(1, Math.max(0, Math.round(w)), true); return d; };
 const cmdStop = () => new DataView(new Uint8Array([8, 1]).buffer);
@@ -455,7 +488,7 @@ const DEF = { target: 1, floor: .75, start: 130, hrcap: 140, min: 90, max: 155, 
 const saved = { ...DEF, ...store.get('settings4') };
 FIELDS.forEach(f => { $(f).value = saved[f]; });
 if (store.get('key')) { $('key').value = store.get('key'); $('remember').checked = true; }
-const HELP = { monitor: 'Use this next to TrainerDay to compare DFA with your watch. Connect only the strap here.', lower: 'Follows the plan and cuts power when DFA or heart rate says so. It never goes up by itself.', full: 'Raises the power in small steps too. Use it after the other two have gone well.' };
+const HELP = { monitor: 'Use this next to TrainerDay to compare DFA with your watch. Connect only the strap here.', lower: 'Follows the plan and cuts power when DFA or heart rate says so. After a cut it asks before going back up.', full: 'Raises the power in small steps too. Use it after the other two have gone well.' };
 const showMode = () => { $('modeHelp').textContent = HELP[$('mode').value]; };
 $('mode').value = 'monitor';   // every session starts here on purpose, whatever was used last
  $('mode').onchange = showMode; showMode();
@@ -490,7 +523,9 @@ const dev = { t: { on: false, name: '' }, h: { on: false, name: '' } };
 let demo = null, cp = null, wantCmd = null, sending = false, control = false, trainerError = '', waiting = null;
 let conf = { key: '', watts: null };   // the last command the trainer itself confirmed
 const fresh = (v, at, s = 4) => Date.now() - at < s * 1000 ? v : null;
-function onHeart(h) { if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 60) live.sec = []; if (live.rr.length > 700) live.rr.splice(0, live.rr.length - 600); }
+function onHeart(h) {
+  if (h.off) { live.hr = null; live.hAt = 0; live.rr = []; if (R) { R.dfa = null; R.c.clear(); } return; }   // no skin contact: nothing measured so far counts
+  if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 60) live.sec = []; if (live.rr.length > 700) live.rr.splice(0, live.rr.length - 600); }
 function onBike(b) { if (b.power != null) { live.power = b.power; live.pAt = Date.now(); } if (b.cadence != null) { live.cadence = b.cadence; live.cAt = Date.now(); } }
 function showDev() {
   for (const [k, d] of Object.entries(dev)) { $(k + 'State').textContent = d.on ? d.name : d.busy ? 'Connecting…' : d.device ? 'Lost. Reconnecting…' : 'Not connected'; $(k + 'Btn').textContent = d.on ? 'Change' : 'Connect'; }
@@ -581,7 +616,7 @@ async function flush() {               // only the newest command is ever sent
 }
 const confirmed = () => !!wantCmd && conf.key === wantCmd[0];
 const send = (key, view, watts, pretend) => { wantCmd = [key, view, watts]; if (demo) { demo.cmd = pretend; written = watts; conf = { key, watts }; } else flush(); };
-const power = w => { w = Math.min(bike.max, Math.max(bike.min, w)); send('p' + w, cmdPower(w), w, w); }, release = () => send('free', cmdFree(), 0, 60);
+const power = w => { send('p' + w, cmdPower(w), w, w); }, release = () => send('free', cmdFree(), 0, 60);
 
 /* ---- plan ---- */
 let plan = null;
@@ -677,10 +712,16 @@ function backFromBreak(secs) {
   R.back = { from: R.data.length, asked: false }; note(`Back after ${left(secs)}: holding ${s.fixed} W until heart rate and DFA settle`);
 }
 function checkBack() {
-  const b = R.back, now = settling(R.data.slice(b.from).map(d => [d[4], d[5] != null && d[6] <= 3 ? d[5] : null]), R.before, R.c.floor); b.text = now.text;
-  if (now.state === 'low') { note(`${now.text}, so DFA is steering again`); SOUND.alarm(); return steer(true, true); }
+  const b = R.back, s = R.steps[R.i], now = settling(R.data.slice(b.from).map(d => [d[4], d[5] != null && d[6] <= 3 ? d[5] : null, d[3], d[2]]), R.before, R.c.floor, limitNow()); b.text = now.text;
+  if (now.state === 'low') {          // stay in ERG, but ease off, as DFA would
+    if (R.el - (b.cutAt ?? -999) >= FLOOR_WAIT_S) { const w = Math.round(inForce()), to = Math.min(w, Math.max(EASIEST, w - 8)); b.cutAt = R.el; s.fixed = to; note(`${now.text} ${w} → ${to} W`); SOUND.low(); }
+    if (b.asked) { b.asked = false; closeAsk(); } return;
+  }
+  if (b.asked && now.state === 'wait') { b.asked = false; closeAsk(); }     // it changed its mind: take the question back
   if (b.asked || now.state === 'wait') return; b.asked = true; SOUND.step();
-  askRider(now.state === 'ready' ? `${now.text} Let DFA steer again?` : `Ten minutes back and not settled yet. ${now.text} Let DFA steer anyway?`, 'Switch to DFA', () => steer(true), 'Stay in ERG', () => { R.back = null; note('You: staying in ERG'); draw(); });
+  const stay = () => { R.back = null; note('You: staying in ERG'); draw(); };
+  if (now.state === 'ready') askRider(`${now.text} Let DFA steer again?`, 'Switch to DFA', () => steer(true), 'Stay in ERG', stay);
+  else askRider(`Ten minutes back and not settled. ${now.text}`, 'Keep waiting', () => { b.from = R.data.length; b.asked = false; }, 'Stay in ERG', stay);
 }
 function second() {
   if (demo) { const r = demo.r.step(demo.cmd); onBike(r); onHeart(r); }
@@ -706,11 +747,7 @@ function second() {
   const s = R.steps[R.i], want = goalWatts(); let w = null, sentW = null, g = {};
   if (!watch) {
     R.unsure = R.since > 1 && !confirmed() ? R.unsure + 1 : 0;
-    if (R.unsure >= 20) return hold('The trainer stopped confirming commands. Close other trainer apps, then tap Resume.');
-    g = R.g.tick({ t: R.el, hr, stale: Date.now() - live.hAt > 2500, cad, limit: limitNow(), want, abs: R.s.abs, top: R.top, min: R.s.min, dfa: s.dfa });
-    if (g.pause) return hold(g.pause);
-    if (g.take != null) { if (g.take !== R.c.watts) R.c.lowered(g.take, R.el); }
-    if (g.note) { note(g.note); SOUND.low(); } w = g.watts;
+    if (R.unsure >= 20) { hold('The trainer stopped confirming commands, so the app is reconnecting to it. Close other trainer apps, then tap Resume.'); try { dev.t.device?.gatt.disconnect(); } catch {} return; }
   }
   if (!watch) {
     const h = tooHeavy(R.data.slice(-15).map(d => [d[9], d[2], d[3]])); R.heavy = h ? R.heavy + 1 : 0;
@@ -722,13 +759,26 @@ function second() {
       R.flat = 15; R.flatAt = R.el; R.heavy = 0; note('Bike too heavy: trying flat-road mode for 15 seconds'); SOUND.alarm();
     }
   }
+  const stale = Date.now() - live.hAt > 2500;
+  if (!watch) {
+    g = drive(R.g, R.c, { t: R.el, hr, stale, cad, limit: limitNow(), want, abs: R.s.abs, top: R.top, min: R.s.min, dfa: s.dfa, asks: R.s.mode !== 'full' && !R.lift, dfaNow: R.dfa, power: pw, ok: confirmed() && conf.watts != null, heavy: R.heavy >= 3 || !!R.flat });
+    if (g.pause) return hold(g.pause);
+    if (g.note) { note(g.note); SOUND.low(); } if (g.change) note(`${g.change.why}. ${g.change.from} → ${g.change.to} W`);
+    R.out = w = g.watts;
+    if (R.g.cap === Infinity) R.lift = false;
+    // This mode never raises by itself, so it asks once per cut. A yes lets the guard lift its ceiling step by step.
+    if (g.better && !R.back && !R.lift && $('ask').hidden && R.offered !== R.g.cap) {
+      R.offered = R.g.cap; R.upAsk = true; askRider(`Heart rate is under your limit again. Go back up from ${Math.round(R.g.cap)} W?`, 'Go back up', () => { R.lift = true; R.upAsk = false; note('You: back up to the plan'); }, 'Stay here', () => { R.upAsk = false; });
+    } else if (R.upAsk && !g.better) { R.upAsk = false; R.offered = null; closeAsk(); }
+  } else R.c.tick({ t: R.el, dfa: R.dfa, hr, cadence: cad, power: pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : ''); R.busy = g.busy || '';
-  if (s.dfa || watch) { const ch = R.c.tick({ t: R.el, dfa: R.dfa, hr, cadence: cad, power: pw, ok: confirmed() && conf.watts != null, heavy: R.heavy >= 3 || !!R.flat, busy: g.busy }); if (ch) { note(`${ch.why}. ${ch.from} → ${ch.to} W`); if (!watch) w = Math.min(ch.to, R.s.abs, ch.to > ch.from ? R.g.cap : Infinity); } }
-  if (!watch) { R.out = R.g.last = w; }
   if (R.back) checkBack();
   if ((s.dfa || watch) && R.c.med != null && R.c.med < R.c.floor && R.el >= 300 && R.el - R.lowAt >= 180) { R.lowAt = R.el; SOUND.alarm(); }
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
-  if (!watch) { sentW = R.flat ? null : erg(w, cad, R.since); if (R.flat) release(); else power(sentW); }
+  if (!watch) {
+    const d = R.flat ? { flat: true } : deliver(w, cad, R.since, bike); sentW = d.flat ? null : d.watts;
+    if (d.flat) { release(); if (!R.flat && w < bike.min) R.warn ||= `The bike can't go below ${bike.min} W, so it is in flat-road mode.`; } else power(sentW);
+  }
   const k = R.dfa?.kinds;
   R.data.push([R.el, w, pw, cad, hr, R.dfa ? +R.dfa.alpha.toFixed(3) : null, R.dfa ? +(R.dfa.artifacts * 100).toFixed(1) : null, s.dfa || watch ? 1 : 0,
     R.c.med == null ? null : +R.c.med.toFixed(3), sentW, watch ? null : conf.watts, R.i + 1, k ? `missed ${k.missed} extra ${k.extra} moved ${k.moved} lost ${R.dfa.lost}` : null, Date.now(), s.dfa || watch ? R.c.text : R.busy, live.sec.join(' '), watch ? null : written]);
@@ -765,7 +815,8 @@ function enter(i) {
   R.i = i; R.t = 0; const s = R.steps[i], cool = s.name === 'Cool-down'; closeAsk();
   // A cool-down never goes above 60% of FTP, nor above the power it started from
   R.top = cool ? Math.max(EASIEST, Math.min(Math.round(opt.ftp * .6), old.name === 'Cool-down' ? R.top : now)) : Infinity;
-  if (s.dfa) { R.c.watts = Math.round(Math.min(R.c.max, R.c.watts, s.lo)); if (R.back) { s.dfa = false; s.fixed = Math.min(now, R.c.watts); } } else R.back = null;
+  if (s.dfa) { R.c.watts = Math.round(Math.min(R.c.max, R.c.watts, s.lo)); if (R.back) { R.back.asked = false; s.dfa = false; s.fixed = Math.min(now, R.c.watts); } } else R.back = null;
+  R.offered = null; if (R.upAsk) R.upAsk = false;
   R.c.reset(R.el);
 }
 /* like a music player: the first tap restarts the step, a second tap goes to the one before */
@@ -945,7 +996,7 @@ $('csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w\n' + R.data.map(d => d.map(v => typeof v === 'string' ? `"${v.replace(/"/g, '')}"` : v ?? '').join()).join('\n')], { type: 'text/csv' }));
   a.download = `dfa-ride-${new Date().toLocaleDateString('sv')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 };
-const old = store.get('ride8'); if (old) { old.data = []; old.top ??= Infinity; old.cap ??= Infinity; for (let n = 0; n < old.chunk; n++) old.data.push(...(store.get(`rows.${n}`) || [])); } if (old && Date.now() - old.at < 3 * 3600e3) { $('resume').hidden = false; $('resumeBtn').onclick = () => { openAudio(); demo = null; begin(old).then(() => { if (R) $('resume').hidden = true; }); }; $('discardBtn').onclick = () => { dropRide(); $('resume').hidden = true; }; }
+const old = store.get('ride8'); if (old) { old.data = []; old.top ??= Infinity; old.cap ??= Infinity; for (let n = 0; n < old.chunk; n++) old.data.push(...(store.get(`rows.${n}`) || [])); } if (old && Date.now() - old.at < 3 * 3600e3) { $('resume').hidden = false; $('resumeBtn').textContent = `Continue the last ride (${{ monitor: 'watch only', lower: 'only lowers the power', full: 'raises and lowers the power' }[old.s.mode]})`; $('resumeBtn').onclick = () => { openAudio(); demo = null; begin(old).then(() => { if (R) $('resume').hidden = true; }); }; $('discardBtn').onclick = () => { dropRide(); $('resume').hidden = true; }; }
 if (!navigator.bluetooth) say('This browser cannot use Bluetooth. Open this page in Chrome on Android, or in Chrome or Edge on a computer. The demo still works.');
 showDev();
 }
