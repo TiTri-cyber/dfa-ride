@@ -1,0 +1,23 @@
+// A pretend trainer and heart rate strap, loaded before the page. Nothing here talks to real hardware.
+window.__cmds = []; window.__min = 0; window.__nohr = false; window.__away = false; window.__refuse = false;
+class Ch {
+  constructor(id) { this.id = id; }
+  async startNotifications() { return this; }
+  async readValue() { if (window.__min && this.id.includes('2ad8')) { const d = new DataView(new ArrayBuffer(6)); d.setInt16(0, __min, true); d.setInt16(2, 2000, true); return d; } throw Error('none'); }
+  async writeValueWithResponse(v) { const b = [...new Uint8Array(v.buffer)]; __cmds.push(b); if (__refuse) return; this.oncharacteristicvaluechanged?.({ target: { value: new DataView(new Uint8Array([0x80, b[0], 1]).buffer) } }); }
+}
+const chs = {}, ch = u => chs[u] ??= new Ch(u), one = id => chs[Object.keys(chs).find(k => k.includes(id))];
+const mk = name => { const d = new EventTarget(); d.name = name; d.gatt = { connect: async () => { if (__away) throw Error('away'); return { getPrimaryService: async () => ({ getCharacteristic: async u => ch(u) }) }; }, disconnect() { d.dispatchEvent(new Event('gattserverdisconnected')); } }; return d; };
+window.__dev = { t: mk('Pretend trainer'), h: mk('Pretend strap') };
+Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => o.filters[0].services[0].startsWith('00001826') ? __dev.t : __dev.h } });
+Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => new EventTarget() } });
+const erg = b => b[1] + 256 * b[2];
+window.__asked = () => { const l = __cmds.filter(x => x[0] === 5 || x[0] === 17).slice(-1)[0]; return !l ? null : l[0] === 5 ? erg(l) : 'flat'; };
+/* One second of riding. o: cad, power (fixed), extra (added to what was asked), hr (fixed), strapOnly */
+window.__sec = (o = {}) => {
+  window.__r ??= new Rider(165); const cad = o.cad ?? 88, a = __asked(), r = __r.step(cad ? (a === 'flat' || a == null ? (o.strapOnly ? 130 : 60) : a) : 0, cad);
+  const power = o.power ?? (cad ? r.power + (o.extra || 0) : 0);
+  if (!o.strapOnly) try { const b = new DataView(new ArrayBuffer(8)); b.setUint16(0, 0x44, true); b.setUint16(4, cad * 2, true); b.setInt16(6, power, true); if (!__away) one('2ad2').oncharacteristicvaluechanged({ target: { value: b } }); } catch {}
+  if (__nohr) return; const h = new DataView(new ArrayBuffer(2 + r.rr.length * 2)); h.setUint8(0, 16); h.setUint8(1, o.hr ?? r.hr); r.rr.forEach((x, i) => h.setUint16(2 + i * 2, Math.round(x * 1.024), true));
+  one('2a37').oncharacteristicvaluechanged({ target: { value: h } });
+};
