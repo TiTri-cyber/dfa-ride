@@ -55,6 +55,7 @@ button{-webkit-tap-highlight-color:transparent}
 #field{display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:center;padding:10px 16px 12px}
 #a1{font-size:88px;line-height:.95;font-weight:800;letter-spacing:-3px;font-variant-numeric:tabular-nums}
 #state{font-size:21px;line-height:1.2;font-weight:700}#art,#goalNow{font-size:16px;font-variant-numeric:tabular-nums}#why{grid-column:1/-1;font-size:16px;line-height:1.35;min-height:43px;margin:4px 0 0}
+#rides h3{font-size:16px;font-weight:600;margin:16px 0 6px}#rides button{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 8px;padding:10px 14px;font-weight:600}#rides button[aria-pressed=true]{border:2px solid #7cb7ff}#rides small{grid-column:1/-1;font-size:15px;font-weight:400;color:var(--soft)}
 #gauge{grid-column:1/-1;position:relative;height:12px;margin:6px 0 2px;border-radius:6px;background:rgba(0,0,0,.32)}#gauge i{position:absolute;top:0;height:12px}#gBand{background:rgba(255,255,255,.38);border-radius:3px}#gFloor{width:2px;background:#ffb4ab}#gNow{width:5px;top:-4px!important;height:20px!important;margin-left:-2px;border-radius:3px;background:#fff}#gAvg{width:12px;margin-left:-6px;border-radius:50%;background:#101418;border:2.5px solid #fff}
 #chartBox{position:relative}#card{position:absolute;inset:4px 0 auto;z-index:2;display:block;width:100%;text-align:left;background:#2a333c;border:1px solid #5b6873;border-radius:16px;padding:10px 14px;font-weight:400;font-size:15px;line-height:1.4}#card b{font-size:17px}#card .big{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:4px}#card .big span{white-space:nowrap}
 table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 4px;border-bottom:1px solid var(--line)}th{color:var(--soft);font-weight:400}th:first-child,td:first-child{text-align:left}
@@ -124,15 +125,16 @@ svg{display:block;width:100%;height:160px}svg text{fill:var(--soft);font-size:13
 <label class="check"><input type="checkbox" id="oBreak"> Hold my watts in ERG after a break of over 30 seconds</label>
 </details></div>
 
-<details id="icu"><summary style="min-height:48px;padding:12px 0;cursor:pointer">Load today's ride from Intervals.icu</summary>
+<details id="icu"><summary style="min-height:48px;padding:12px 0;cursor:pointer">Load a ride from Intervals.icu</summary>
 <label>API key<input type="password" id="key" autocomplete="off"></label>
 <label class="check"><input type="checkbox" id="remember"> Remember the key on this phone</label>
-<button id="load">Load today's ride</button></details>
+<button id="load">Show the next 7 days</button>
+<div id="rides"></div></details>
 
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 9</p>
+<p class="soft">Version 9.1</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -638,6 +640,7 @@ function steps(s) {
   return out;
 }
 function showPlan() {
+  if (!plan) for (const x of $('rides').querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');
   $('planned').hidden = !plan; $('simple').hidden = !!plan; if (!plan) return;
   $('pName').textContent = plan.name; $('pSteps').replaceChildren(...plan.steps.map((s, i) => {
     const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'), t = document.createElement('span');
@@ -646,18 +649,35 @@ function showPlan() {
   }));
 }
 $('clearPlan').onclick = () => { plan = null; showPlan(); };
+/* One planned ride in the list: name, length, and what it is like or why it can't be used */
+function rideButton(ev) {
+  const b = document.createElement('button'), n = document.createElement('span'), t = document.createElement('span'), i = document.createElement('small'), bad = ev.steps.problems, w = ev.steps.flatMap(s => [s.lo, s.hi]), dfa = ev.steps.filter(s => s.dfa).reduce((a, s) => a + s.dur, 0);
+  n.textContent = ev.name; t.textContent = ev.steps.length && !bad.length ? clock(ev.steps.reduce((a, s) => a + s.dur, 0)) : '';
+  i.textContent = bad.length || !ev.steps.length ? `Can't be used here: ${bad.length ? bad.join(', ') : 'it has no steps'}. Ride it in TrainerDay.` : `${Math.min(...w)}–${Math.max(...w)} W, ${dfa ? `${Math.round(dfa / 60)} min can follow DFA` : 'no long steady step for DFA'}`;
+  b.type = 'button'; b.append(n, t, i); b.disabled = !!bad.length || !ev.steps.length; b.setAttribute('aria-pressed', 'false'); b.onclick = () => pick(ev, b); return b;
+}
+function pick(ev, b) {
+  plan = ev; showPlan(); say(); for (const x of $('rides').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
+  if (ev.steps.ftp) { $('oFtp').value = Math.round(ev.steps.ftp); $('oFtp').onchange(); }
+  const big = Math.max(...ev.steps.map(s => Math.max(s.lo, s.hi))), d = ev.steps.find(s => s.dfa), said = [];
+  if (d) $('start').value = Math.max(Number($('min').value), Math.min(d.lo, Number($('max').value))); else said.push('None of these steps is a long, steady one, so none follows DFA. Tick any you want to change.');
+  if (big > Number($('abs').value)) said.push(`This ride goes up to ${big} W. Your limit for every step is ${$('abs').value} W, so harder steps are held there.`);
+  if (said.length) say(said.join(' ')); else $('planned').scrollIntoView({ block: 'center' });
+}
 $('load').onclick = async () => {
   const key = $('key').value.trim(); if (!key) return say('Enter your Intervals.icu API key first.');
   store.set('key', $('remember').checked ? key : null); $('load').disabled = true; say();
   try {
-    const n = new Date(), day = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
-    const r = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${day}&newest=${day}&category=WORKOUT&resolve=true`, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key) } });
+    const at = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; }, iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const r = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${iso(at(0))}&newest=${iso(at(6))}&category=WORKOUT&resolve=true`, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key) } });
     if (r.status === 401 || r.status === 403) throw Error('Intervals.icu did not accept that key.'); if (!r.ok) throw Error(`Intervals.icu answered with error ${r.status}.`);
-    const ev = (await r.json()).filter(e => /Ride/.test(e.type || '')).map(e => ({ name: e.name, steps: stepsFrom(e) })).find(e => e.steps.length || e.steps.problems.length);
-    if (!ev) say('No bike workout is planned for today.');
-    else if (ev.steps.problems.length) { plan = null; showPlan(); say(`"${ev.name}" was not loaded: ${ev.steps.problems.join(', ')}. Ride it in TrainerDay.`); }
-    else { plan = ev; showPlan(); if (ev.steps.ftp) { $('oFtp').value = Math.round(ev.steps.ftp); $('oFtp').onchange(); } const big = Math.max(...ev.steps.map(s => Math.max(s.lo, s.hi))); const d = ev.steps.find(s => s.dfa && s.lo); if (d) $('start').value = Math.max(Number($('min').value), Math.min(d.lo, Number($('max').value))); else say('None of these steps is a long, steady one, so none follows DFA. Tick any you want to change.');
-      if (big > Number($('abs').value)) say(`This ride goes up to ${big} W. Your limit for every step is ${$('abs').value} W, so harder steps are held there.`); }
+    const all = (await r.json()).filter(e => /Ride/.test(e.type || '')).map(e => ({ name: e.name || 'Ride', day: (e.start_date_local || '').slice(0, 10), start: e.start_date_local || '', steps: stepsFrom(e) })).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+    const days = [0, 1, 2, 3, 4, 5, 6].map(n => [iso(at(n)), n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : at(n).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })]);
+    $('rides').replaceChildren(...days.flatMap(([day, label]) => {
+      const list = all.filter(e => e.day === day); if (!list.length) return [];
+      const h = document.createElement('h3'); h.textContent = label; return [h, ...list.map(rideButton)];
+    }));
+    if (!$('rides').children.length) say('No bike workout is planned for the next 7 days.');
   } catch (e) { say(e.message === 'Failed to fetch' ? 'Could not reach Intervals.icu. Check your connection.' : e.message); }
   $('load').disabled = false;
 };
