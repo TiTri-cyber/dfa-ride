@@ -52,25 +52,39 @@ ol.steps{list-style:none;margin:8px 0;padding:0}ol.steps li{display:grid;grid-te
 #ride main{padding-top:0}
 #field{background:var(--idle);margin:0 -16px;padding:14px 16px 16px;transition:background .6s}
 button{-webkit-tap-highlight-color:transparent}
-#field{display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:center;padding:10px 16px 12px}
+#field{display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:center;padding:8px 16px 8px}
 #a1{font-size:88px;line-height:.95;font-weight:800;letter-spacing:-3px;font-variant-numeric:tabular-nums}
-#state{font-size:21px;line-height:1.2;font-weight:700}#art,#goalNow{font-size:16px;font-variant-numeric:tabular-nums}#why{grid-column:1/-1;font-size:16px;line-height:1.35;min-height:43px;margin:4px 0 0}
+#state{font-size:21px;line-height:1.2;font-weight:700}#art,#goalNow{font-size:16px;font-variant-numeric:tabular-nums}#why{grid-column:1/-1;font-size:16px;line-height:1.35;min-height:22px;margin:2px 0 0}
 #rides h3{font-size:16px;font-weight:600;margin:16px 0 6px}#rides button{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 8px;padding:10px 14px;font-weight:600}#rides button[aria-pressed=true]{border:2px solid #7cb7ff}#rides small{grid-column:1/-1;font-size:15px;font-weight:400;color:var(--soft)}
 #gauge{grid-column:1/-1;position:relative;height:12px;margin:6px 0 2px;border-radius:6px;background:rgba(0,0,0,.32)}#gauge i{position:absolute;top:0;height:12px}#gBand{background:rgba(255,255,255,.38);border-radius:3px}#gFloor{width:2px;background:#ffb4ab}#gNow{width:5px;top:-4px!important;height:20px!important;margin-left:-2px;border-radius:3px;background:#fff}#gAvg{width:12px;margin-left:-6px;border-radius:50%;background:#101418;border:2.5px solid #fff}
 #chartBox{position:relative}#card{position:absolute;inset:4px 0 auto;z-index:2;display:block;width:100%;text-align:left;background:#2a333c;border:1px solid #5b6873;border-radius:16px;padding:10px 14px;font-weight:400;font-size:15px;line-height:1.4}#card b{font-size:17px}#card .big{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:4px}#card .big span{white-space:nowrap}
 table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 4px;border-bottom:1px solid var(--line)}th{color:var(--soft);font-weight:400}th:first-child,td:first-child{text-align:left}
-.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
-.nums div{display:flex;flex-direction:column-reverse;align-items:center;text-align:center;background:var(--card);border-radius:16px;padding:6px 8px 5px}.nums b{font-size:38px;line-height:1.08;font-weight:600;font-variant-numeric:tabular-nums}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0 0}
+.nums div{display:flex;flex-direction:column-reverse;align-items:center;text-align:center;background:var(--card);border-radius:16px;padding:4px 8px 3px}.nums b{font-size:34px;line-height:1.06;font-weight:600;font-variant-numeric:tabular-nums}
 .nums span{font-size:14px;line-height:1.3;color:var(--soft)}.nums em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px;margin-left:4px}
-.seg{display:flex;flex:1.3;border:1px solid var(--line);border-radius:25px;padding:3px}.seg button{flex:1;min-height:42px;border-radius:22px;background:none;color:var(--soft);padding:4px}.seg button[aria-pressed=true]{background:var(--go);color:#101418}
+.seg{display:flex;flex:0 0 132px;border:1px solid var(--line);border-radius:25px;padding:3px}.seg button{flex:1;min-height:36px;border-radius:22px;background:none;color:var(--soft);padding:4px}.seg button[aria-pressed=true]{background:var(--go);color:#101418}
 #dock{position:sticky;bottom:0;background:var(--bg);padding:6px 0 8px;z-index:1}#dock .row{flex-wrap:nowrap;gap:8px}#dock button{border-radius:14px;padding:4px 8px}
 #dial button{min-height:54px;font-size:20px}#dial #dMid{flex:3;line-height:1.15;background:var(--card)}#dMid small{display:block;font-size:14px;font-weight:400;color:var(--soft)}#bar{margin-top:8px}
 .hold{position:relative;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}.hold::before{content:"";position:absolute;inset:0;background:#7f93a5;transform:scaleX(0);transform-origin:left;opacity:.55}.hold.press::before{transform:scaleX(1);transition:transform .6s linear}
-#zoom{position:relative;display:block;width:100%;background:none;padding:0;border-radius:0;font-weight:400;text-align:left;touch-action:manipulation}#ask{background:#2a333c;border:2px solid #7cb7ff;border-radius:16px;padding:10px 14px;margin-bottom:8px}#ask p{margin:0 0 8px;font-size:17px;line-height:1.35}#ask #askYes{background:var(--go);color:#101418}#ask button{min-height:54px}#dots{position:absolute;top:10px;right:44px;display:grid;gap:5px}#dots i{width:9px;height:9px;border:1.5px solid var(--ink);border-radius:50%}#dots i.sel{background:var(--ink)}
+#zoom{position:relative;display:block;width:100%;background:none;padding:0;border-radius:0;font-weight:400;text-align:left;touch-action:manipulation}#ask{background:#2a333c;border:2px solid #7cb7ff;border-radius:16px;padding:10px 14px;margin-bottom:8px}#ask p{margin:0 0 8px;font-size:17px;line-height:1.35}#ask #askYes{background:var(--go);color:#101418}#ask button{min-height:54px}#dots{position:absolute;top:20px;right:44px;display:grid;gap:5px}#dots i{width:9px;height:9px;border:1.5px solid var(--ink);border-radius:50%}#dots i.sel{background:var(--ink)}
 #opts select{display:block;width:100%;min-height:50px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:17px;color:var(--ink)}
-svg{display:block;width:100%;height:160px}svg text{fill:var(--soft);font-size:13px}
+svg{display:block;width:100%;height:182px}
+#above{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 4px;min-height:26px;font-size:16px;color:var(--soft);white-space:nowrap}.lite #tC,.lite #tP,.lite .seg{display:none!important}#above b{color:var(--ink);font-weight:600}#nextUp{flex:1;overflow:hidden;text-overflow:ellipsis}#editBtn{flex:0 0 40px;min-height:40px;padding:8px;background:none;color:var(--soft);margin:-6px -8px -6px 0}#editBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#above em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px}svg text{fill:var(--soft);font-size:13px}
 #pause{background:var(--go);color:#101418}
 #log{font-size:15px;padding:0;margin:0;list-style:none}#log li{border-bottom:1px solid var(--line);padding:6px 0}
+#full{display:none}
+/* Phone on its side: numbers on the left, workout on the right, every control in one row at the bottom */
+@media(orientation:landscape) and (max-height:560px){
+#editBtn{position:absolute;top:10px;left:calc((100% - 36px)/2.08 - 38px);margin:0;color:#fff;opacity:.75}
+#ride main{position:relative;max-width:none;padding:6px 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto auto 1fr;column-gap:12px;align-items:start}
+#ride main>*{grid-column:1/-1}#ride #field,#ride #warn,#ride .nums,#ride #above{grid-column:1}#ride #chartBox{grid-column:2;grid-row:1/span 4}
+#field{margin:0;border-radius:16px;padding:6px 14px 6px}#a1{font-size:62px;letter-spacing:-2px}#state{font-size:18px}#art,#goalNow{display:inline-block;font-size:14px;margin-right:10px}#gauge{height:9px;margin:4px 0 1px}#gauge i{height:9px}#gNow{height:15px!important;top:-3px!important}#why{font-size:14px;line-height:1.3;min-height:18px}
+.nums{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 0}.lite .nums{grid-template-columns:repeat(2,minmax(0,1fr))}.nums div{border-radius:12px;padding:3px 4px 2px}.nums b{font-size:27px}.nums span{font-size:13px}
+.lite .nums b{font-size:32px}#above{margin:5px 0 0;min-height:24px;font-size:15px}.seg{flex-basis:140px;padding:2px}.seg button{min-height:32px}
+#ride #warn:not(:empty){margin:6px 0 0;padding:6px 10px;font-size:14px;line-height:1.3}
+#dock{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0}#ask{flex:1 0 100%;margin:0;display:flex;align-items:center;gap:12px}#ask p{flex:1;margin:0;font-size:16px}#ask .row{flex:0 0 auto;flex-wrap:nowrap}#ask button{min-height:46px;white-space:nowrap}#gAvg{width:9px;margin-left:-4px}
+#dial,#bar{flex:1 1 0;margin:0!important}#dial button,#bar button{min-height:46px;font-size:17px;padding:2px 6px}#dial #dMid{line-height:1.1}#dMid small{font-size:12px}#full{display:block;flex:0 0 46px!important;font-size:22px!important}.isfull #full{display:none}
+}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -134,7 +148,7 @@ svg{display:block;width:100%;height:160px}svg text{fill:var(--soft);font-size:13
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 9.1</p>
+<p class="soft">Version 9.3</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -142,13 +156,13 @@ svg{display:block;width:100%;height:160px}svg text{fill:var(--soft);font-size:13
 <div id="warn" role="alert"></div>
 <div class="nums">
 <div><b id="nL">--</b><span id="stepName">Step</span></div><div><b id="nE">0:00</b><span>Ridden</span></div>
-<div><b id="nC">--</b><span>Cadence</span></div><div><b id="nH">--</b><span id="hLab">Heart rate</span></div>
-<div><b id="nT">--</b><span>Target W<em id="zone"></em></span></div><div><b id="nP">--</b><span>Your W</span></div>
+<div id="tC"><b id="nC">--</b><span>Cadence</span></div><div><b id="nH">--</b><span id="hLab">Heart rate</span></div>
+<div><b id="nT">--</b><span><span id="tLab">Target W</span><em id="zone"></em></span></div><div id="tP"><b id="nP">--</b><span>Your W</span></div>
 </div>
-<div class="row" style="flex-wrap:nowrap"><div class="seg" role="group" aria-label="What sets the power"><button id="mDfa">DFA</button><button id="mErg">ERG</button></div><button id="editBtn" aria-expanded="false" style="border-radius:25px">Settings</button></div>
+<div id="above"><span id="nextUp"></span><div class="seg" role="group" aria-label="What sets the power"><button id="mDfa">DFA</button><button id="mErg">ERG</button></div><button id="editBtn" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.6v3.2" transform="rotate(0 12 12)"/><path d="M12 2.6v3.2" transform="rotate(45 12 12)"/><path d="M12 2.6v3.2" transform="rotate(90 12 12)"/><path d="M12 2.6v3.2" transform="rotate(135 12 12)"/><path d="M12 2.6v3.2" transform="rotate(180 12 12)"/><path d="M12 2.6v3.2" transform="rotate(225 12 12)"/><path d="M12 2.6v3.2" transform="rotate(270 12 12)"/><path d="M12 2.6v3.2" transform="rotate(315 12 12)"/></svg></button></div>
 <div id="chartBox"><button id="card" hidden></button><button id="zoom" aria-label="Graph of the ride. Tap to zoom"><svg id="chart" aria-hidden="true"></svg><span id="dots" aria-hidden="true"><i></i><i></i><i></i></span></button></div>
 <div id="dock"><div id="ask" role="alertdialog" aria-labelledby="askText" hidden><p id="askText"></p><div class="row"><button id="askYes"></button><button id="askNo"></button></div></div><div class="row" id="dial"><button id="dDown" aria-label="Lower">▼</button><button id="dMid"><b id="dVal"></b><small id="dName"></small></button><button id="dUp" aria-label="Raise">▲</button></div>
-<div class="row" id="bar"><button id="back" class="hold">◀ Back</button><button id="pause">Pause</button><button id="skip" class="hold">Next ▶</button></div></div>
+<div class="row" id="bar"><button id="back" class="hold">◀ Back</button><button id="pause">Pause</button><button id="skip" class="hold">Next ▶</button><button id="full" aria-label="Full screen">⛶</button></div></div>
 <div class="row" style="margin-top:8px"><button id="cool" class="hold">Go to cool-down</button><button id="stop">End ride</button></div>
 <div id="edit" hidden><h2>Change this ride</h2><p class="soft">The ride keeps going while you edit. Nothing changes until you tap Apply, except Ride options, which work right away.</p>
 <label class="check" id="eUpRow"><input type="checkbox" id="eUp"> May raise the power by itself</label><div class="grid" id="eFields"></div>
@@ -711,7 +725,7 @@ async function begin(from) {
 function poll() {
   if (!R || R.over) return; const now = Math.floor(Date.now() / 1000), n = now - lastSec; if (n <= 0) return; lastSec = now;
   if (n > 5 && R.riding && !watching()) hold('The phone stopped the app for a while, so it paused.', n);
-  for (let i = 0; i < (n <= 5 ? n : 1); i++) second(); draw(); if (R && !R.over && (zoom === 2 || R.el % 5 === 0)) chart();
+  for (let i = 0; i < (n <= 5 ? n : 1); i++) second(); draw(); if (R && !R.over && (zoom === 0 || R.el % 5 === 0)) chart();
 }
 /* The watts of a step that doesn't follow DFA: a value set by hand, or the plan times the intensity */
 const ergWatts = (s, t) => Math.min(R.s.abs, s.name === 'Cool-down' ? Math.round(opt.ftp * .6) : Infinity, s.fixed ?? Math.round(planned(s, t) * R.pct / 100));
@@ -845,7 +859,7 @@ function nextStep() { if (R.i + 1 >= R.steps.length) return finish(); enter(R.i 
 function note(t, same) { const l = R.log[R.log.length - 1]; if (same && l && l[2] === same && R.el - l[0] <= 10) R.log.pop(); R.log.push(same ? [R.el, t, same] : [R.el, t]); logs($('log'), R.log.slice(-12)); }
 const logs = (ul, l) => ul.replaceChildren(...[...l].reverse().map(([t, x]) => { const li = document.createElement('li'); li.textContent = `${clock(t)}  ${x}`; return li; }));
 function draw() {
-  if (!R || R.over) return; const watch = watching(); if (R.held && /^The trainer (connection|is back)/.test(R.why)) R.why = dev.t.on ? 'The trainer is back.' : 'The trainer connection was lost. Wait until it is back, then tap Resume.';
+  if (!R || R.over) return; const watch = watching(); $('ride').classList.toggle('lite', watch && !dev.t.on && !demo);   /* the strap alone: no tiles for what can't be known */ if (R.held && /^The trainer (connection|is back)/.test(R.why)) R.why = dev.t.on ? 'The trainer is back.' : 'The trainer connection was lost. Wait until it is back, then tap Resume.';
   const s = R.steps[R.i], c = R.c, a = c.med != null && (s.dfa || watch) ? c.med : R.dfa?.alpha, hr = fresh(live.hr, live.hAt, 6), cad = fresh(live.cadence, live.cAt);
   const bad = R.dfa && R.dfa.artifacts > MAX_ARTIFACTS;
   $('a1').textContent = a != null && !bad ? a.toFixed(2) : '--';
@@ -858,7 +872,7 @@ function draw() {
   if (!R.riding) t = R.held ? 'Paused' : R.el ? 'Auto-paused' : 'Pedal to start'; else if (a != null && !bad && (s.dfa || watch)) [k, t] = a < c.floor ? ['floor', 'Under your floor'] : a < c.target - BAND ? ['low', 'Below target'] : a > c.target + BAND ? ['easy', 'Above target'] : ['on', 'On target'];
   $('field').style.background = `var(--${k})`; $('state').textContent = t;
   $('why').textContent = !R.riding ? (R.held ? `${R.why} Tap Resume to go on.`.replace(/(tap Resume\.) Tap Resume to go on\./, '$1') : R.el ? 'Start pedaling to carry on.' : 'The ride starts when you turn the pedals.') + (watch ? '' : conf.key === 'free' ? ' The bike acknowledged flat-road mode.' : dev.t.on ? ' Flat-road mode requested, not acknowledged yet.' : ' The bike may keep its last resistance.') : s.dfa || watch ? c.text : R.busy || (R.back ? `Holding ${s.fixed} W after your break. ${R.back.text || ''}` : '') || `${s.name}: ${s.fixed != null ? `holding ${s.fixed} W` : R.pct !== 100 ? `plan at ${R.pct}%` : 'planned power'}. DFA does not steer this step.`;
-  const last = R.data[R.data.length - 1]; const tw = watch ? null : R.riding && last && last[1] != null ? last[1] : goalWatts(); $('nT').textContent = tw ?? '--'; const z = tw && zoneOf(tw, opt.ftp); $('zone').textContent = z ? z[1] : ''; $('zone').style.background = z ? z[2] : 'none'; $('nP').textContent = live.p3.length ? Math.round(mean(live.p3)) : '--'; $('nH').textContent = hr ?? '--'; $('hLab').textContent = watch ? 'Heart rate' : `BPM, limit ${limitNow()}`; $('nC').textContent = cad == null ? '--' : Math.round(cad);
+  const last = R.data[R.data.length - 1]; $('tLab').textContent = watch ? 'Plan W' : 'Target W'; const tw = watch ? planned(s, R.t) : R.riding && last && last[1] != null ? last[1] : goalWatts(); $('nT').textContent = tw ?? '--'; const z = tw && zoneOf(tw, opt.ftp); $('zone').textContent = z ? z[1] : ''; $('zone').style.background = z ? z[2] : 'none'; $('nP').textContent = live.p3.length ? Math.round(mean(live.p3)) : '--'; $('nH').textContent = hr ?? '--'; $('hLab').textContent = watch ? 'Heart rate' : `BPM, limit ${limitNow()}`; $('nC').textContent = cad == null ? '--' : Math.round(cad);
   $('skip').disabled = R.i + 1 >= R.steps.length; $('nL').textContent = R.t > s.dur ? `+${clock(R.t - s.dur)}` : clock(s.dur - R.t); $('stepName').textContent = `${s.name.slice(0, 14)}, ${R.i + 1} of ${R.steps.length}`; $('nE').textContent = clock(R.el);
   $('pause').textContent = R.held ? 'Resume' : 'Pause';
   for (const [id, on] of [['mDfa', s.dfa || watch], ['mErg', !s.dfa && !watch]]) { $(id).setAttribute('aria-pressed', !!on); $(id).disabled = watch; }
@@ -892,47 +906,69 @@ function skipper(btn, act) {
   btn.addEventListener('contextmenu', e => e.preventDefault());
   btn.addEventListener('click', e => { if (fired) { fired = false; return; } if (opt.hold && e.detail) { const t = btn.textContent; if (t !== 'Hold') { btn.textContent = 'Hold'; setTimeout(() => { btn.textContent = t; }, 900); } return; } tapped(); act(); draw(); chart(); });
 }
-/* Three zoom levels, changed by tapping the graph: [name, minutes back, minutes ahead] */
-const ZOOM = [['Whole ride'], ['20 minutes', 15, 5], ['6 minutes', 4, 2]];
-let zoom = [0, 1, 2].includes(store.get('zoom')) ? store.get('zoom') : 0;
-/* The watts still to come: [from second, to second, watts at the start, watts at the end, follows DFA] */
+/* Three zoom levels, changed by tapping the graph, closest first: this step, 20 minutes, the whole workout */
+const ZOOM = ['This step', '20 minutes', 'Whole workout'];
+let zoom = [0, 1, 2].includes(store.get('zoom2')) ? store.get('zoom2') : 2;
+/* The workout as blocks: [from second, to second, watts at the start, watts at the end], in the time of this ride.
+   Steps still to come follow the plan, and DFA steps start from the watts in force. */
 function ahead() {
-  const out = []; let t = R.el;
+  const out = [], watch = watching(); let t = R.el;
   R.steps.slice(R.i).forEach((s, n) => {
-    const from = n ? 0 : R.t, len = Math.max(0, s.dur - from), cap = w => Math.min(R.s.abs, w), ergAt = t => ergWatts(s, t), dfa = Math.min(R.c.max, n ? Math.min(R.c.watts, s.lo) : R.c.watts);
-    out.push([t, t + len, cap(s.dfa ? dfa : ergAt(from)), cap(s.dfa ? dfa : ergAt(s.dur)), !!s.dfa]); t += len;
+    const from = n ? 0 : R.t, len = Math.max(0, s.dur - from), dfa = Math.min(R.s.abs, R.c.max, n ? Math.min(R.c.watts, s.lo) : R.c.watts), at = q => watch ? planned(s, q) : s.dfa ? dfa : ergWatts(s, q);
+    out.push([t, t + len, at(from), at(s.dur)]); t += len;
+  });
+  return out;
+}
+/* The same for what has been ridden, from the step number in each line of data */
+function behind() {
+  const out = []; let from = 0;
+  R.data.forEach((d, n) => {
+    if (n + 1 < R.data.length && R.data[n + 1][11] === d[11]) return; const s = R.steps[d[11] - 1], a = R.data[from][0], b = n + 1 < R.data.length ? R.data[n + 1][0] : R.el; from = n + 1;
+    if (s) { const start = d[11] - 1 === R.i && b === R.el ? Math.max(a, R.el - R.t) : a; if (start > a) out.push([a, start, planned(s, 0), planned(s, start - a)]); out.push([start, b, planned(s, 0), planned(s, b - start)]); }
   });
   return out;
 }
 function chart() {
-  const svg = $('chart'), W = svg.clientWidth || 340, H = 160, L = 0, Rt = W, top = 8, base = H - 18, now = R.el, watch = watching(), plan = watch ? [] : ahead(), [, back, next] = ZOOM[zoom];
-  const end = plan.length ? Math.max(now, plan[plan.length - 1][1]) : now, a = back ? Math.max(0, now - back * 60) : 0, b = back ? a + (back + next) * 60 : Math.max(600, end);
-  const data = R.data.filter(d => d[0] >= a), x = t => L + (t - a) / (b - a) * (Rt - L), f = n => n.toFixed(1);
+  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : lite ? 250 : 184, top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
+  const end = Math.max(now, next.length ? next[next.length - 1][1] : 0), a = zoom === 0 ? Math.max(0, now - R.t) : zoom === 1 ? Math.max(0, now - 300) : 0, b = Math.max(a + 30, zoom === 0 ? Math.max(now, a + step.dur) : zoom === 1 ? a + 1200 : end);
+  const data = R.data.filter(d => d[0] >= a), x = t => (t - a) / (b - a) * W;
   // Watts from zero, heart rate and DFA each on a scale of their own
-  let most = opt.ftp * 1.15; for (const d of data) if (d[1] > most) most = d[1]; for (const p of plan) if (p[0] < b) most = Math.max(most, p[2], p[3]); most *= 1.04;
+  let most = opt.ftp * 1.15; for (const d of data) if (d[1] > most) most = d[1]; for (const p of [...past, ...next]) if (p[0] < b && p[1] > a) most = Math.max(most, p[2], p[3]); most *= 1.04;
   const yw = w => base - Math.min(1, w / most) * (base - top), yh = h => base - (Math.min(200, Math.max(60, h)) - 60) / 140 * (base - top), ya = v => top + (1.5 - Math.min(1.5, Math.max(.4, v))) / 1.1 * (base - top);
-  // The workout as solid blocks in zone colours, column by column: ridden first, then what is still to come
-  const N = Math.min(240, Math.round(W / 1.5)), fill = {}; let i = 0, k = 0;
-  if (!watch) for (let n = 0; n < N; n++) {
+  // Solid blocks in zone colours, column by column. When the app sets the power, the ridden part shows what it really asked for
+  const N = Math.min(300, Math.round(W)), fill = {}, inside = (list, t) => { const p = list.find(p => t >= p[0] && t < p[1]); return p ? p[2] + (p[3] - p[2]) * (t - p[0]) / (p[1] - p[0]) : null; }; let i = 0;
+  for (let n = 0; n < N; n++) {
     const t = a + (n + .5) / N * (b - a); let w = null;
-    if (t < now) { while (i + 1 < data.length && data[i + 1][0] <= t) i++; if (data[i] && Math.abs(data[i][0] - t) < Math.max(8, (b - a) / N)) w = data[i][1]; }
-    else { while (k < plan.length && plan[k][1] <= t) k++; const p = plan[k]; if (p) w = p[2] + (p[3] - p[2]) * (t - p[0]) / (p[1] - p[0]); }
+    if (t >= now) w = inside(next, t); else if (watch) w = inside(past, t);
+    else { while (i + 1 < data.length && data[i + 1][0] <= t) i++; if (data[i] && Math.abs(data[i][0] - t) < Math.max(8, (b - a) / N)) w = data[i][1]; }
     if (w) { const key = zoneOf(w, opt.ftp)[2] + (t < now ? '' : '|'); fill[key] = (fill[key] || '') + `M${f(n / N * W)} ${base}V${f(yw(w))}h${f(W / N + .4)}V${base}z`; }
   }
-  const blocks = Object.entries(fill).map(([c, d]) => `<path d="${d}" fill="${c.replace('|', '')}" opacity="${c.endsWith('|') ? .5 : .95}"/>`).join('');
+  const blocks = Object.entries(fill).map(([c, d]) => `<path d="${d}" fill="${c.replace('|', '')}" opacity="${c.endsWith('|') ? .72 : 1}"/>`).join('');
+  // A thin gap between steps
+  const gaps = [...past, ...next].map(p => p[0]).filter(t => t > a && t < b && t !== now).concat(R.t === 0 && now > a ? [now] : []).map(t => `<rect x="${f(x(t) - 1)}" y="${top}" width="2" height="${base - top}" fill="#101418"/>`).join('');
   const every = Math.max(1, Math.floor(data.length / 300)), avg = opt.smooth;
   const path = (get, y) => { let p = '', pen = 0; data.forEach((d, n) => { if (n % every && n < data.length - 1) return; const v = get(d, n); if (v == null) { pen = 0; return; } p += `${pen ? 'L' : 'M'}${f(x(d[0]))} ${f(y(v))}`; pen = 1; }); return p; };
   const smooth = (d, n) => { let sum = 0, c = 0; for (let j = Math.max(0, n - avg + 1); j <= n; j++) if (data[j][2] != null) { sum += data[j][2]; c++; } return c ? sum / c : null; };
-  const draw = (d, col, w) => `<path d="${d}" stroke="#101418" stroke-width="${w + 2}" fill="none" opacity=".55"/><path d="${d}" stroke="${col}" stroke-width="${w}" fill="none"/>`;
-  const dash = (y, col, d) => `<path d="M${L} ${f(y)}H${Rt}" stroke="${col}" stroke-width="1.2" stroke-dasharray="${d}" fill="none"/>`, label = (X, Y, col, t, right) => `<text x="${X}" y="${f(Y)}" style="fill:${col};paint-order:stroke;stroke:#101418;stroke-width:3px"${right ? ' text-anchor="end"' : ''}>${t}</text>`;
-  svg.innerHTML = blocks + (watch ? '' : dash(yw(opt.ftp), '#8b98a4', '1 0') + label(2, yw(opt.ftp) - 4, '#d3dbe1', `FTP ${opt.ftp}`))
+  const line = (d, col, w) => `<path d="${d}" stroke="#101418" stroke-width="${w + 2}" fill="none" opacity=".55"/><path d="${d}" stroke="${col}" stroke-width="${w}" fill="none"/>`;
+  const dash = (y, col, d) => `<path d="M0 ${f(y)}H${W}" stroke="${col}" stroke-width="1.2" stroke-dasharray="${d}" fill="none"/>`, label = (X, Y, col, t, right) => `<text x="${X}" y="${f(Y)}" style="fill:${col};paint-order:stroke;stroke:#101418;stroke-width:3px"${right ? ' text-anchor="end"' : ''}>${t}</text>`;
+  // Minutes along the bottom
+  const mins = (b - a) / 60, every2 = [.5, 1, 2, 5, 10, 15, 20, 30, 60].find(m => mins / m <= 8) || 120; let ticks = '';
+  for (let m = Math.ceil(a / 60 / every2) * every2; m * 60 <= b; m += every2) { const X = x(m * 60); if (X < 8 || X > W - 10) continue; ticks += `<path d="M${f(X)} ${base}v4" stroke="#8b98a4"/><text x="${f(X)}" y="${H - 2}" text-anchor="middle">${m % 1 ? clock(m * 60) : m}</text>`; }
+  svg.style.height = `${H}px`;
+  svg.innerHTML = `<text x="0" y="11"><tspan style="fill:#fff">DFA</tspan><tspan dx="10" style="fill:#ff8f8f">Heart rate</tspan>${lite ? '' : '<tspan dx="10" style="fill:#ffd27a">Your watts</tspan>'}</text>` + blocks + gaps + dash(yw(opt.ftp), '#8b98a4', '1 0') + label(2, yw(opt.ftp) - 4, '#d3dbe1', `FTP ${opt.ftp}`) + label(2, yw(opt.ftp / 2) + 4, '#d3dbe1', Math.round(opt.ftp / 2))
     + dash(ya(R.c.target), '#5fe3c2', '6 5') + dash(ya(R.c.floor), '#ffb4ab', '2 5') + label(W * .36, ya(R.c.target) - 4, '#5fe3c2', R.c.target.toFixed(2)) + label(W * .36, ya(R.c.floor) - 4, '#ffb4ab', R.c.floor.toFixed(2))
-    + draw(path(smooth, yw), '#ffd27a', 1.2) + draw(path(d => d[4], yh), '#ff6b6b', 1.6) + draw(path(d => d[6] != null && d[6] <= 3 ? d[5] : null, ya), '#ffffff', 2.4)
-    + [100, 140, 180].map(h => label(W - 2, yh(h) + 4, '#ff8f8f', h, 1)).join('') + `<path d="M${f(x(now))} ${top}V${base}" stroke="#7cb7ff" stroke-width="2"/>`
-    + `<text x="0" y="${H - 4}">${clock(a)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${clock(Math.round(b))}</text><text x="${W / 2}" y="${H - 4}" text-anchor="middle"><tspan style="fill:#fff">DFA</tspan><tspan dx="12" style="fill:#ff8f8f">Heart rate</tspan>${watch && !dev.t.on ? '' : '<tspan dx="12" style="fill:#ffd27a">Your watts</tspan>'}</text>`;
-  [...$('dots').children].forEach((d, n) => d.classList.toggle('sel', n === zoom)); $('zoom').setAttribute('aria-label', `Graph of the ride: ${ZOOM[zoom][0]}. Tap to zoom`);
+    + line(path(smooth, yw), '#ffd27a', 1.2) + line(path(d => d[4], yh), '#ff6b6b', 1.6) + line(path(d => d[6] != null && d[6] <= 3 ? d[5] : null, ya), '#ffffff', 2.4)
+    + [100, 140, 180].map(h => label(W - 2, yh(h) + 4, '#ff8f8f', h, 1)).join('') + `<path d="M${f(Math.max(1, x(now)))} ${top}V${base}" stroke="#7cb7ff" stroke-width="2"/>` + ticks;
+  [...$('dots').children].forEach((d, n) => d.classList.toggle('sel', n === zoom)); $('zoom').setAttribute('aria-label', `Graph of the ride: ${ZOOM[zoom]}. Tap to zoom`);
+  // What comes after this step
+  const n = R.steps[R.i + 1], box = $('nextUp'); box.replaceChildren(); if (!n) { box.textContent = 'Last step'; return; }
+  const w0 = watch ? planned(n, 0) : n.dfa ? next[1][2] : ergWatts(n, 0), w1 = watch ? planned(n, n.dur) : n.dfa ? w0 : ergWatts(n, n.dur), z = zoneOf((w0 + w1) / 2, opt.ftp), v = document.createElement('b'), e = document.createElement('em');
+  v.textContent = `${clock(n.dur)}  ${w0 === w1 ? w0 : `${w0}–${w1}`} W `; e.textContent = z[1]; e.style.background = z[2]; box.append('Next ', v, e);
 }
-$('zoom').onclick = () => { tapped(); zoom = (zoom + 1) % ZOOM.length; store.set('zoom', zoom); chart(); };
+addEventListener('resize', () => { if (R && !R.over) { draw(); chart(); } });
+document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('isfull', !!document.fullscreenElement); if (R && !R.over) chart(); });
+$('full').onclick = () => { tapped(); document.documentElement.requestFullscreen?.().catch(() => {}); };
+$('zoom').onclick = () => { tapped(); zoom = (zoom + 1) % ZOOM.length; store.set('zoom2', zoom); chart(); };
 /* Ends control of the trainer and says how that went. A new ride has to wait for it. */
 async function shutDown() {
   const line = $('endState'); line.textContent = ''; if (watching() || demo) return; $('again').disabled = true; line.textContent = 'Handing the bike back…';
