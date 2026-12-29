@@ -38,6 +38,7 @@ p{margin:8px 0}.soft{color:var(--soft);font-size:15px}
 button,input,select{font:inherit;color:inherit}
 button{min-height:50px;border:0;border-radius:10px;background:var(--idle);padding:8px 16px;font-weight:650;cursor:pointer}
 button:disabled{opacity:.45}button.main{background:var(--go);color:#101418;width:100%;font-size:20px;min-height:60px}
+#sport{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}#sport button{min-height:64px;font-size:19px;padding:8px;border:2px solid var(--line);background:var(--card);color:var(--soft)}#sport button[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#101418}
 button.quiet{background:none;text-decoration:underline;padding:8px 0}
 :focus-visible{outline:3px solid #7cb7ff;outline-offset:2px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>button{flex:1}
@@ -98,6 +99,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 
 <section id="setup"><main>
 <h1>DFA Ride</h1>
+<div id="sport" role="group" aria-label="Bike or treadmill"><button id="spBike" type="button" aria-pressed="true">Bike mode</button><button id="spRun" type="button" aria-pressed="false">Treadmill mode</button></div>
 <div id="msg" role="status"></div>
 <div id="resume" hidden><p class="soft" id="keptText"></p><button class="main" id="resumeBtn">Continue the last ride</button><div class="row"><button id="keptCsv">Save CSV</button><button id="discardBtn">Discard it</button></div></div>
 
@@ -108,8 +110,8 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <p class="soft">Optional. Shown and recorded only. It never changes the power.</p>
 
 <h2>What the app may do</h2>
-<label for="mode" class="soft">Mode</label>
-<select id="mode" style="display:block;width:100%;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:18px"><option value="monitor">Watch only: send nothing</option><option value="lower">Only lower the power</option><option value="full">Raise and lower the power</option><option value="run">Treadmill run: speed alerts</option></select>
+<label for="mode" class="soft bikeOnly">Mode</label>
+<select id="mode" class="bikeOnly" style="display:block;width:100%;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:18px"><option value="monitor">Watch only: send nothing</option><option value="lower">Only lower the power</option><option value="full">Raise and lower the power</option></select>
 <p class="soft" id="modeHelp"></p>
 <div id="chkBox" class="bikeOnly"><label class="check"><input type="checkbox" id="chk"> Start with a bike check, about 6 minutes</label><p class="soft" id="chkText"></p></div>
 <h2>DFA control</h2>
@@ -173,7 +175,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 14</p>
+<p class="soft">Version 15</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -736,13 +738,16 @@ const saved = { ...DEF, ...store.get('settings4') };
 FIELDS.forEach(f => { $(f).value = saved[f]; });
 if (store.get('key')) { $('key').value = store.get('key'); $('remember').checked = true; }
 const HELP = { monitor: 'Use this next to TrainerDay to compare DFA with your watch. Connect only the strap here.', lower: 'Follows the plan and cuts power when DFA or heart rate says so. After a cut it asks before going back up.', full: 'Raises the power in small steps too. Use it after the other two have gone well.', run: 'Keep the phone where you can see or hear it. It shows speed, power and cadence from Stryd, and works without Stryd too.' };
-let ridesFor = false; const runMode = () => $('mode').value === 'run';   // ridesFor: is the list on the screen one of runs?
+let ridesFor = false; let treadmill = false; const runMode = () => treadmill, modeNow = () => treadmill ? 'run' : $('mode').value;   // ridesFor: is the list on the screen one of runs?
 const checkTip = () => { const c = store.get('bikecheck'); $('chkBox').hidden = $('mode').value === 'monitor' || runMode(); $('chkText').textContent = `Very easy power, before your workout. ${c ? `Last check ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${c.bad ? 'problem found' : c.skipped ? 'no problem found, but not complete' : 'all fine'}.` : 'Not done yet on this phone, so it is switched on. Once everything is fine, it switches itself off.'}`; };
 { const c = store.get('bikecheck'); $('chk').checked = !c || !!c.bad || !!c.skipped; }   // on until the bike has passed once
-const showMode = () => { checkTip(); const run = $('mode').value === 'run'; $('modeHelp').textContent = HELP[$('mode').value]; document.body.classList.toggle('running', run); $('go').textContent = run ? 'Start run' : 'Start ride'; };
+const showMode = () => { checkTip(); const run = runMode(); $('spBike').setAttribute('aria-pressed', !run); $('spRun').setAttribute('aria-pressed', run); $('modeHelp').textContent = HELP[modeNow()]; document.body.classList.toggle('running', run); $('go').textContent = run ? 'Start run' : 'Start ride'; };
 const modeChanged = () => { showMode(); heartTip(); if (!!plan?.run !== runMode() || $('rides').children.length && ridesFor !== runMode()) { plan = null; $('rides').replaceChildren(); showPlan(); say(); } else if (runMode()) say(); else if (plan) say(planNotes()); };
 $('mode').value = 'monitor';   // every session starts here on purpose, whatever was used last
  $('mode').onchange = modeChanged; showMode();
+/* Bike or treadmill. Back to the bike always starts at Watch only again */
+const pickSport = run => { if (run === treadmill) return; treadmill = run; $('mode').value = 'monitor'; modeChanged(); };
+$('spBike').onclick = () => pickSport(false); $('spRun').onclick = () => pickSport(true);
 const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, voice: true, sens: 2, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
 for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto', voice: 'oVoice', sens: 'oSens', unit: 'oUnit' })) {
   const el = $(id), tick = el.type === 'checkbox'; if (tick) el.checked = opt[k]; else el.value = opt[k];
@@ -902,7 +907,7 @@ const settings = () => {
   if (s.start < s.min || s.start > s.max) { say('The start power must be between the lowest and highest power.'); return null; }
   if (s.abs < s.max) { say('The power limit for every step must be at least the highest DFA power.'); return null; }
   if (s.hrhard < s.hrcap) { say('The hard heart rate limit must be at least the easy one.'); return null; }
-  s.run = $('mode').value === 'run'; s.mode = s.run ? 'monitor' : $('mode').value;   // a run is Watch only in every way that matters for the trainer
+  s.run = runMode(); s.mode = s.run ? 'monitor' : $('mode').value;   // a run is Watch only in every way that matters for the trainer
   if (s.floor >= s.target) { say('The "never stay below" number must be under the DFA target.'); return null; }
   s.check = !s.run && s.mode !== 'monitor' && $('chk').checked;
   if (s.run && s.runHard < s.runHr) { say('The hard heart rate limit must be at least the easy one.'); return null; }
@@ -1010,7 +1015,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 14`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
