@@ -572,24 +572,27 @@ function checkSteps(min, max = 4000) {
   return CHECK.map((c, i) => { const w = i === 1 && two ? CHECK_TOP : easy; return { name: c.name, dur: c.dur, lo: w, hi: w, hard: false, dfa: false, check: i === 1 && !two ? 'Pedal on. This bike has only one easy level' : c.say }; });
 }
 /* Did the bike let go? ev: all events, i: the one that asks for it, end: what ends the wait. Goes through the events in order, so
-   only a confirmation that still holds counts. A bike that says flat road but keeps giving more than it was asked for did not let go */
+   only a confirmation that still holds counts, with what was measured after it. A bike that says flat road but keeps giving more than it was asked for did not let go */
 function letGo(ev, i, end) {
-  let ack = null, want = 80, held = true; const say = (state, text) => ({ state, text }), stop = ev.findIndex((e, k) => k > i && end.test(e.text)), to = stop < 0 ? ev.length : stop;
+  const say = (state, text, since) => ({ state, text, since }), stop = ev.findIndex((e, k) => k > i && end.test(e.text)), to = stop < 0 ? ev.length : stop;
+  let want = 80, first = null, now = null; const spans = [];   // first: when it first confirmed. now: the confirmation that holds, {at, got: watts measured since}, or null
+  const confirm = at => { first ??= at; if (!now) spans.push(now = { at, got: [] }); };
   for (const [k, e] of ev.slice(0, to).entries()) {
-    const watts = /^send (\d+)W/.exec(e.text);
+    const watts = /^send (\d+)W/.exec(e.text), free = /^free (-?\d+)W/.exec(e.text);
     if (k > i && watts) return say('bad', 'watts were sent before you went on');
     if (watts) want = Math.max(80, +watts[1]);
-    if (watts || /^(trainer |cmd flat (?!ok))/.test(e.text)) { ack = k > i && ack != null ? ack : null; held = false; } else if (/^cmd flat ok/.test(e.text)) { ack ??= e.at; held = true; }
+    if (watts || /^(trainer |cmd flat (?!ok))/.test(e.text)) { now = null; if (k <= i) { first = null; spans.length = 0; } }   // nothing measured so far says anything about later
+    else if (/^cmd flat ok/.test(e.text)) confirm(e.at); else if (free && k >= i && now && e.at >= now.at + 2) now.got.push(+free[1]);
   }
   const at = ev[i].at, last = to < ev.length ? ev[to].at : ev[ev.length - 1].at;
-  if (ack == null) return last - at < 6 ? say('open', 'too short to tell') : say('bad', 'flat-road mode was not confirmed in time');
-  if (ack - at >= 6) return say('bad', 'flat-road mode was not confirmed in time');
-  const got = ev.slice(i, to).map(e => [e.at, /^free (-?\d+)W/.exec(e.text)]).filter(x => x[1] && x[0] >= ack + 2).map(x => +x[1][1]).slice(-5), w = got.length ? Math.round(mean(got)) : null;
-  if (got.length >= 3 && w > want + Math.max(15, want * .12)) return say('bad', `it confirmed flat-road mode but still gave ${w} W. A hard gear can do that too`);
-  // Its word alone is no proof: it has to hold, and enough has to be measured, also when it looks light
-  if (!held) return say('open', 'flat-road mode was confirmed, but that did not hold');
-  if (got.length < 3) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${w == null ? '' : `. The last was ${w} W`}`);
-  return say('ok', `flat-road mode confirmed, then ${w} W`);
+  if (first == null) return last - at < 6 ? say('open', 'too short to tell') : say('bad', 'flat-road mode was not confirmed in time');
+  if (first - at >= 6) return say('bad', 'flat-road mode was not confirmed in time');
+  const watts = x => Math.round(mean(x.got.slice(-5))), heavy = spans.find(x => x.got.length >= 3 && watts(x) > want + Math.max(15, want * .12));
+  if (heavy) return say('bad', `it confirmed flat-road mode but still gave ${watts(heavy)} W. A hard gear can do that too`);
+  // Its word alone is no proof: it has to hold, and enough has to be measured after the latest confirmation, also when it looks light
+  if (!now) return say('open', 'flat-road mode was confirmed, but that did not hold');
+  if (now.got.length < 3) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${now.got.length ? `. The last was ${watts(now)} W` : ''}`);
+  return say('ok', `flat-road mode confirmed, then ${watts(now)} W`, now.at);
 }
 /* rows: the lines of the check steps, first: number of the first of them. Returns [{name, state, text}]
    state: 'ok', 'bad', 'open' (tried, but it proves nothing) or 'skipped'. Only 'ok' everywhere is a pass */
@@ -606,8 +609,8 @@ function checkResult(rows, first = 1) {
   // On Pause the rider also says how it felt: a confirmation is only what the bike claims
   const pauses = all(/^pause: You paused/);
   sum('Lets go on Pause', pauses.map((i, n) => {
-    const g = letGo(ev, i, /^(resume|trainer lost)/), word = ev.slice(i, pauses[n + 1]).filter(e => /^you: the bike /.test(e.text)).pop()?.text;
-    return /heavy/.test(word) ? { state: 'bad', text: `you said it stayed heavy${g.state === 'ok' ? ', although it confirmed flat-road mode' : ''}` } : g.state !== 'ok' ? g : word ? { ...g, text: `${g.text}, and you felt it get light` } : { state: 'open', text: 'you did not say if the bike got light' };
+    const g = letGo(ev, i, /^(resume|trainer lost)/), said = ev.slice(i, pauses[n + 1]).filter(e => /^you: the bike /.test(e.text)).pop(), word = said?.text;
+    return /heavy/.test(word) ? { state: 'bad', text: `you said it stayed heavy${g.state === 'ok' ? ', although it confirmed flat-road mode' : ''}` } : g.state !== 'ok' ? g : word && said.at < g.since ? { state: 'open', text: 'you said it got light, but the bike confirmed again after that' } : word ? { ...g, text: `${g.text}, and you felt it get light` } : { state: 'open', text: 'you did not say if the bike got light' };
   }), 'Pause was not tapped');
   sum('Lost signal waits for Resume', all(/^trainer lost/).map(i => {
     const find = test => ev.findIndex((e, k) => k > i && test.test(e.text)), back = find(/^trainer back/), on = find(/^resume/), again = find(/^trainer lost/);
@@ -1148,7 +1151,7 @@ function second() {
 }
 /* The bike was told to let go. Writes down what it gives after it confirmed that, and asks the rider in the bike check */
 function loose(pw, cad) {
-  if (conf.key !== 'free') { R.free = 0; } else if (R.free++ < 20 && pw != null && R.data.length) hear(`free ${Math.round(pw)}W ${cad == null ? '--' : Math.round(cad)}rpm`);
+  if (conf.key !== 'free') { R.free = 0; if (!R.feel) R.asked = false; } else if (R.free++ < 20 && pw != null && R.data.length) hear(`free ${Math.round(pw)}W ${cad == null ? '--' : Math.round(cad)}rpm`);
   if (heard.length > 100) lastWords();   // a long pause: into the last line, before the list is full
   if (R.steps[R.i].check && R.held && R.why === 'You paused.' && !R.asked && R.free >= 6) {
     const said = t => () => { R.feel = false; note(`You: the bike ${t}`); }; R.asked = R.feel = true;
