@@ -334,6 +334,12 @@ async def heart_rate_limits_are_suggested(b):
     await p.p.click('#hrUse'); assert await get('hrcap', 'hrhard') == ['144', '168'] and not await p.seen('hrUse') and 'your limits now' in await p.text('hrTipText'); await p.p.select_option('#mode', 'run'); t = await p.text('hrTipText'); assert 'running' in t and '149' in t and '174' in t and 'zone 2' in t, t; assert await get('runHr', 'runHard') == ['150', '175']; await p.shot('limits')
     await p.p.click('#hrUse'); assert await get('runHr', 'runHard', 'hrcap', 'hrhard') == ['149', '174', '144', '168']; await p.p.fill('#runHr', '145'); assert await p.seen('hrUse'); await start_run(p, pod=False, runHr=None); assert await p.js("JSON.parse(localStorage.getItem('dfaride.settings4')).runHard") == 174; return p
 
+@test
+async def limits_that_contradict_are_not_suggested(b):
+    p = await Page().open(b); p.settings = [{'types': ['Ride'], 'ftp': 250, 'lthr': 160, 'max_hr': 155}, {'types': ['Run'], 'lthr': 170, 'max_hr': 170}]; await p.load(('Easy', [STEP(1200, 50)])); await p.wait(500)
+    for mode in ('lower', 'run'): await p.p.select_option('#mode', mode); assert not await p.seen('hrUse'), (mode, await p.text('hrTipText'))
+    return p
+
 # ---- never lose a ride by accident ----
 async def reopen(p): await p.p.goto('https://app.test/')
 async def kept(p): return await p.js("(() => { const k = JSON.parse(localStorage.getItem('dfaride.ride8') || 'null'); let n = 0; if (k) for (let i = 0; i < k.chunk; i++) n += JSON.parse(localStorage.getItem('dfaride.rows.' + i) || '[]').length; return n; })()")
@@ -422,6 +428,22 @@ async def run_without_stryd_says_speed_up(b):
     p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 590, w=0); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'advice in the first ten minutes'
     n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n, await p.text('why'); await p.wait(1200); t = (await p.text('tell')).replace('\n', ' '); assert 'Speed up 0.2 mph' in t and not await p.seen('nT') and 'DFA averaged' in await p.text('tell'), await p.text('tell'); assert await p.js('__said') == ['Speed up by 0.2']; await p.shot('tell-lite')
     await p.ride(50, strapOnly=True); assert not await p.seen('tell') and 'Hold this speed' in await p.text('why'), await p.text('why'); assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; assert r[-1]['pod_speed_mph'] == ''; return p
+@test
+async def run_never_says_speed_up_on_a_bad_heart_rate(b):
+    """Heart rate jumps over the limit in the second of the decision, is lost while the voice is about to speak, or is lost or too high while the advice is on the screen"""
+    async def ready(): p = await Page().open(b); await start_run(p, pod=False, at1=200); await p.ride(585, strapOnly=True, hr=130); return p
+    async def before(t, p):   # to just before that second, also when a real one slips in
+        while secs(await p.text('nE')) < t: await p.ride(1, strapOnly=True, hr=130)
+    p = await ready(); await before(598, p); await p.ride(12, strapOnly=True, hr=155); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'speed up at 155 with a limit of 150'; await p.c.close()
+    for what in ('voice', 'screen', 'limit'):
+        p = await ready(); assert await p.until(110, lambda: p.seen('tell'), 1, strapOnly=True, hr=130), await p.text('why')
+        if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == 0, 'spoken after the strap lost the skin'
+        if what == 'screen': await p.wait(1500); await p.js('window.__nohr = true'); await p.ride(6, strapOnly=True)
+        if what == 'limit': await p.wait(1500); await p.ride(2, strapOnly=True, hr=152)
+        if what == 'voice': await p.ride(1, strapOnly=True)
+        assert not await p.seen('tell'), what; assert 'taken back' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0
+        if what != 'limit': await p.c.close()
+    return p
 @test
 async def run_says_slow_down(b):
     p = await Page().open(b); await start_run(p, at1=60, runHr=200, runHard=210); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t or 'Slow down 0.2 mph DFA averaged' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')

@@ -17,6 +17,8 @@ window.__pod = (w, mph, cad) => { podTurns = (podTurns + 2) % 65536; podTime = (
   if (mph != null) { const r = new DataView(new ArrayBuffer(4)); r.setUint16(1, Math.round(mph / 2.236936 * 256), true); r.setUint8(3, cad); one('2a53').oncharacteristicvaluechanged({ target: { value: r } }); } };
 /* A CORE reading: the bytes as numbers */
 window.__core = bytes => one('00002101-5b1e').oncharacteristicvaluechanged({ target: { value: new DataView(new Uint8Array(bytes).buffer) } });
+/* The strap itself says it has lost the skin */
+window.__skinOff = () => one('2a37').oncharacteristicvaluechanged({ target: { value: new DataView(new Uint8Array([4, 0]).buffer) } });
 Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => o.filters[0].namePrefix === 'Stryd' ? __dev.s : ({ '00001826': __dev.t, '00002100': __dev.c })[o.filters[0].services[0].slice(0, 8)] ?? __dev.h } });
 Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => new EventTarget() } });
 const erg = b => b[1] + 256 * b[2];
