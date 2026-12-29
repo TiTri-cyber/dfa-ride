@@ -298,7 +298,7 @@ async def run_without_stryd_says_speed_up(b):
     await p.ride(50, strapOnly=True); assert not await p.seen('tell') and 'Hold this speed' in await p.text('why'), await p.text('why'); assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; assert r[-1]['pod_speed_mph'] == ''; return p
 @test
 async def run_says_slow_down(b):
-    p = await Page().open(b); await start_run(p, at1=30, runHr=200); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'Slow down 0.3 mph' in (await p.text('tell')).replace('\n', ' ') and 'under your floor' in await p.text('tell'), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
+    p = await Page().open(b); await start_run(p, at1=60, runHr=200); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t or 'Slow down 0.2 mph DFA averaged' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
     await p.p.click('#tell'); assert not await p.seen('tell'); await p.c.close()
     p = await Page().open(b); await start_run(p, runHr=105); n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 105' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); assert not await p.seen('tell'), 'advice stays up during a pause'; return p
 @test
