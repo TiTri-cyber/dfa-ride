@@ -173,7 +173,7 @@ async def raw_number_stays_through_a_step_change(b):
 @test
 async def ridden_and_to_go(b):
     p = await Page().open(b); await p.start([STEP(120, 50), STEP(300, 60), STEP(60, 50)]); await p.ride(30); assert await p.text('eLab') == 'Ridden ⇄', await p.text('eLab'); r = secs(await p.text('nE')); await p.p.click('#eTile'); go = secs(await p.text('nE')); assert 'To go' in await p.text('eLab') and go in (480 - r, 479 - r), (go, r)   # a second can pass between the two
-    await p.p.click('#skip'); assert secs(await p.text('nE')) == 360; await p.p.click('#back'); await p.p.click('#skip') if '1 of' in await p.text('stepName') else None; await p.p.click('#skip'); assert secs(await p.text('nE')) == 60; await p.ride(70); assert (await p.text('nE')).startswith('+'), await p.text('nE'); await p.p.click('#eTile'); assert 'Ridden' in await p.text('eLab'); await p.p.click('#eTile'); await p.p.goto('https://app.test/'); await p.start(STEADY, mode='monitor'); assert 'To go' in await p.text('eLab'), 'choice not remembered'; return p
+    await p.p.click('#skip'); assert secs(await p.text('nE')) == 360; await p.p.click('#back'); await p.p.click('#skip') if '1 of' in await p.text('stepName') else None; await p.p.click('#skip'); assert secs(await p.text('nE')) == 60; await p.ride(70); assert (await p.text('nE')).startswith('+'), await p.text('nE'); await p.p.click('#eTile'); assert 'Ridden' in await p.text('eLab'); await p.p.click('#eTile'); await p.p.goto('https://app.test/'); await p.p.click('#discardBtn'); await p.p.click('#discardBtn'); await p.start(STEADY, mode='monitor'); assert 'To go' in await p.text('eLab'), 'choice not remembered'; return p
 @test
 async def frozen_page_is_logged_in_watch_only(b):
     p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(20, strapOnly=True); await p.p.clock.fast_forward(14000); await p.wait(); assert 'stood still' in await p.text('log'), await p.text('log'); assert not await paused(p); return p
@@ -197,6 +197,36 @@ async def layout(b):
 @test
 async def ride_survives_a_reload(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(20, cad=0); await p.ride(20); n = secs(await p.text('nE')); await p.p.goto('https://app.test/'); assert await p.seen('resumeBtn'); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); assert await paused(p) and n - secs(await p.text('nE')) <= 10; await p.p.click('#pause'); await p.wait(); await p.ride(5); assert not await paused(p); return p
+
+# ---- never lose a ride by accident ----
+async def reopen(p): await p.p.goto('https://app.test/')
+async def kept(p): return await p.js("(() => { const k = JSON.parse(localStorage.getItem('dfaride.ride8') || 'null'); let n = 0; if (k) for (let i = 0; i < k.chunk; i++) n += JSON.parse(localStorage.getItem('dfaride.rows.' + i) || '[]').length; return n; })()")
+@test
+async def leaving_saves_the_last_seconds(b):
+    p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(67, strapOnly=True); n = secs(await p.text('nE')); assert n % 10, n; await reopen(p); assert await kept(p) >= n, (await kept(p), n)
+    await p.connect(False); await p.p.click('#resumeBtn'); await p.wait(); assert await paused(p); await p.p.click('#pause'); await p.wait(); await p.ride(20, strapOnly=True); await p.end(); r = await p.rows(); t = [int(x['second']) for x in r]; assert t == list(range(len(t))) and len(t) >= n + 19, (t[:3], t[-3:], len(t)); return p
+@test
+async def finished_ride_survives_closing(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(93); n = secs(await p.text('nE')); await p.end(); m = await kept(p); assert m >= n > 85, (m, n); n = m; assert 'stays on this phone' in await p.text('keptNote'); await p.shot('end'); await reopen(p)
+    assert await kept(p) == n; assert await p.seen('keptCsv') and not await p.seen('resumeBtn'), 'a finished ride can be continued'; await p.shot('kept')
+    async with p.p.expect_download() as d: await p.p.click('#keptCsv')
+    r = list(csv.DictReader(open(await (await d.value).path()))); assert len(r) == n and r[50]['heart_rate'], len(r); return p
+@test
+async def start_asks_before_erasing(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(80); await p.end(); n = await kept(p); await p.p.click('#again'); assert await p.seen('keptCsv')
+    await p.p.click('#go'); await p.wait(); assert await p.seen('erase') and not await p.seen('ride') and await kept(p) == n; await p.shot('erase'); await p.p.click('#eraseNo'); assert not await p.seen('erase') and await kept(p) == n
+    await p.p.click('#go')
+    async with p.p.expect_download() as d: await p.p.click('#eraseSave')
+    assert len(open(await (await d.value).path()).read().splitlines()) == n + 1; await p.wait(); assert await p.seen('ride'); await p.ride(80); await p.end(); await p.rows(); await p.p.click('#again'); await p.p.click('#go'); await p.wait(); assert await p.seen('ride') and not await p.seen('erase'), 'asks although the data was saved'; return p
+@test
+async def demo_and_one_tap_never_erase(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(80); await p.end(); n = await kept(p); await p.p.click('#again'); await p.p.click('#demo'); await p.wait(15000); assert await p.seen('ride'); await p.end(); assert await kept(p) == n, 'the demo touched the kept ride'; await p.p.click('#again')
+    await p.p.click('#discardBtn'); assert await kept(p) == n; await p.wait(5000); await p.p.click('#discardBtn'); assert await kept(p) == n; await p.p.click('#discardBtn'); assert await kept(p) == 0 and not await p.seen('resume'); return p
+@test
+async def back_does_nothing_during_a_ride(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(30); n = secs(await p.text('nE'))
+    for _ in range(2): await p.js('history.back()'); await p.p.wait_for_function("!document.querySelector('#card').hidden"); await p.shot('back'); await p.ride(5); assert await p.seen('ride') and not await paused(p); await p.js("document.querySelector('#card').click()")
+    assert secs(await p.text('nE')) >= n + 9; return p
 
 # ---- CORE body temperature ----
 WARM = [0x37, *(3865).to_bytes(2, 'little'), *(3420).to_bytes(2, 'little'), 0, 0, 0x23, 120, 39]
