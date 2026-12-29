@@ -198,6 +198,46 @@ async def layout(b):
 async def ride_survives_a_reload(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(20, cad=0); await p.ride(20); n = secs(await p.text('nE')); await p.p.goto('https://app.test/'); assert await p.seen('resumeBtn'); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); assert await paused(p) and n - secs(await p.text('nE')) <= 10; await p.p.click('#pause'); await p.wait(); await p.ride(5); assert not await paused(p); return p
 
+# ---- CORE body temperature ----
+WARM = [0x37, *(3865).to_bytes(2, 'little'), *(3420).to_bytes(2, 'little'), 0, 0, 0x23, 120, 39]
+async def ride_with_core(p, secs, data=WARM, **o):
+    for _ in range(secs): await p.js('b => __core(b)', data); await p.ride(1, **o)
+@test
+async def core_is_shown_and_recorded(b):
+    p = await Page().open(b); await p.p.click('#cBtn'); await p.wait(); assert 'battery 81%' in await p.text('cState'), await p.text('cState'); await p.p.click('#opts summary'); await p.p.select_option('#oUnit', 'C'); await p.start(STEADY); assert 'waiting' in await p.text('heat'); await ride_with_core(p, 40)
+    t = await p.text('heat'); assert '38.6' in t or '38.7' in t, t; assert '34.2' in t and '3.9' in t and 'Zone 3' in t, t; await p.shot('core-full')
+    await ride_with_core(p, 2, [0x37, 0xff, 0x7f, 0, 0, 0, 0, 0x10, 0, 0xff]); t = await p.text('heat'); assert '327' not in t and '--' in t and 'invalid' in t, t
+    await ride_with_core(p, 3); await p.ride(12); assert 'waiting' in await p.text('heat'), 'an old reading stays on the screen'
+    await p.end(); assert 'peaked at 38.' in await p.text('sum') and '3.9' in await p.text('sum'), await p.text('sum'); r = await p.rows(); assert r[20]['core_c'] == '38.65' and r[20]['heat_strain'] == '3.9' and r[20]['core_quality'] == 'good' and r[20]['core_gets_hr'] == '1' and r[-1]['core_c'] == '', r[20]; assert len({len(x) for x in r}) == 1; return p
+@test
+async def core_never_changes_the_power(b):
+    """The same pretend ride without CORE, with a very hot reading, and with CORE lost halfway"""
+    out = []; HOT = [0x37, *(4100).to_bytes(2, 'little'), *(3900).to_bytes(2, 'little'), 0, 0, 0x24, 120, 120]
+    for kind in ('none', 'none', 'hot', 'lost'):
+        p = await Page().open(b)
+        if kind != 'none': await p.p.click('#cBtn'); await p.wait()
+        await p.option('oHold', False); await p.p.select_option('#mode', 'full'); await p.load(('Test', STEADY)); await p.p.click('#rides button'); await p.connect(); await p.wait()
+        await p.p.clock.pause_at((await p.js('Date.now()') // 1000 + 30) * 1000)   # otherwise real time leaks in, and no two rides are the same
+        await p.js("seed = 777, document.querySelector('#go').click()"); await p.wait(); assert await p.seen('ride')
+        for n in range(900):
+            if kind == 'hot' or kind == 'lost' and n < 300: await p.js('b => __core(b)', HOT)
+            if kind == 'lost' and n == 300: await p.js("(() => { const c = __dev.c.gatt.connect; __dev.c.gatt.connect = async () => { throw Error('away'); }; __dev.c.gatt.disconnect(); })()")
+            await p.ride(1)
+        if kind == 'lost': assert 'CORE lost' in await p.text('heat') and not await paused(p), await p.text('heat')
+        out.append(await p.sent())
+        if kind != 'lost': await p.c.close()
+    assert out[0] == out[1], 'the test itself does not repeat'; assert out[0] == out[2] == out[3], 'the watts differ'; assert len(set(out[0])) > 5; return p
+@test
+async def core_layout(b):
+    for mode in ('monitor', 'full'):
+        p = await Page().open(b); await p.p.click('#cBtn'); await p.wait(); await p.start(STEADY, mode=mode, trainer=mode == 'full'); await p.ride(395, strapOnly=mode == 'monitor'); await ride_with_core(p, 5, strapOnly=mode == 'monitor')
+        for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390), ('small', 360, 640)):
+            await p.p.set_viewport_size({'width': w, 'height': h}); await p.js('b => __core(b)', WARM); await p.wait(1000); await p.shot(f'core-{mode}-{name}'); await p.js('scrollTo(0, 0)')
+            m = await p.js("(() => { const q = s => document.querySelector(s), r = s => q(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, above: r('#above').bottom, dock: r('#dock').top, cut: q('#heat').scrollWidth - q('#heat').clientWidth }; })()")
+            assert m['over'] == 0 and m['cut'] <= 0, (mode, name, m); assert name == 'small' or max(m['chart'], m['above']) <= m['dock'] + 1, (mode, name, m)
+        if mode == 'monitor': assert await p.js('__cmds.length') == 0; await p.c.close()
+    return p
+
 async def main():
     global bad
     async with async_playwright() as pw:

@@ -71,6 +71,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:ta
 #zoom{position:relative;display:block;width:100%;background:none;padding:0;border-radius:0;font-weight:400;text-align:left;touch-action:manipulation}#ask{background:#2a333c;border:2px solid #7cb7ff;border-radius:16px;padding:10px 14px;margin-bottom:8px}#ask p{margin:0 0 8px;font-size:17px;line-height:1.35}#ask #askYes{background:var(--go);color:#101418}#ask button{min-height:54px}#dots{position:absolute;top:20px;right:44px;display:grid;gap:5px}#dots i{width:9px;height:9px;border:1.5px solid var(--ink);border-radius:50%}#dots i.sel{background:var(--ink)}
 #opts select{display:block;width:100%;min-height:50px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:17px;color:var(--ink)}
 svg{display:block;width:100%;height:182px}
+#heat{display:flex;justify-content:space-between;gap:10px;margin-top:7px;padding:3px 12px;border-radius:12px;background:var(--card);font-size:14px;line-height:20px;color:var(--soft);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}#heat b{color:var(--ink);font-size:16px;font-weight:600}#heat.weak b{opacity:.55}#heat em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px;margin-left:4px}
 #above{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 4px;min-height:26px;font-size:16px;color:var(--soft);white-space:nowrap}.lite #tC,.lite #tP,.lite .seg{display:none!important}#above b{color:var(--ink);font-weight:600}#nextUp{flex:1;overflow:hidden;text-overflow:ellipsis}#editBtn{flex:0 0 40px;min-height:40px;padding:8px;background:none;color:var(--soft);margin:-6px -8px -6px 0}#editBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#above em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px}svg text{fill:var(--soft);font-size:13px}
 #pause{background:var(--go);color:#101418}
 #log{font-size:15px;padding:0;margin:0;list-style:none}#log li{border-bottom:1px solid var(--line);padding:6px 0}
@@ -78,11 +79,11 @@ svg{display:block;width:100%;height:182px}
 /* Phone on its side: numbers on the left, workout on the right, every control in one row at the bottom */
 @media(orientation:landscape) and (max-height:560px){
 #editBtn{position:absolute;top:10px;left:calc((100% - 36px)/2.08 - 38px);margin:0;color:#fff;opacity:.75}
-#ride main{position:relative;max-width:none;padding:6px 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto auto 1fr;column-gap:12px;align-items:start}
-#ride main>*{grid-column:1/-1}#ride #field,#ride #warn,#ride .nums,#ride #above{grid-column:1}#ride #chartBox{grid-column:2;grid-row:1/span 4}
+#ride main{position:relative;max-width:none;padding:6px 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto auto auto 1fr;column-gap:12px;align-items:start}
+#ride main>*{grid-column:1/-1}#ride #field,#ride #warn,#ride .nums,#ride #heat,#ride #above{grid-column:1}#ride #chartBox{grid-column:2;grid-row:1/span 5}
 #field{margin:0;border-radius:16px;padding:6px 14px 6px}#a1{font-size:46px;letter-spacing:-2px}#big{height:46px}#ring{flex-basis:46px;width:46px;height:46px}#ring text{font-size:21px}#state{font-size:17px}#rawLab{font-size:14px}#trio{margin-top:3px}#trio b{font-size:16px}#trio span{font-size:12px}#gauge{height:9px;margin:4px 0 1px}#gauge i{height:9px}#gNow{height:15px!important;top:-3px!important}#why{font-size:14px;line-height:1.3;min-height:18px}
 .nums{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 0}.lite .nums{grid-template-columns:repeat(2,minmax(0,1fr))}.nums div,.nums button{border-radius:12px;padding:3px 4px 2px}.nums b{font-size:27px}.nums span{font-size:13px}
-.lite .nums b{font-size:32px}#above{margin:5px 0 0;min-height:24px;font-size:15px}.seg{flex-basis:140px;padding:2px}.seg button{min-height:32px}
+.lite .nums b{font-size:32px}#heat{margin-top:5px;padding:1px 10px}#above{margin:5px 0 0;min-height:24px;font-size:15px}.seg{flex-basis:140px;padding:2px}.seg button{min-height:32px}
 #ride #warn:not(:empty){margin:6px 0 0;padding:6px 10px;font-size:14px;line-height:1.3}
 #dock{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0}#ask{flex:1 0 100%;margin:0;display:flex;align-items:center;gap:12px}#ask p{flex:1;margin:0;font-size:16px}#ask .row{flex:0 0 auto;flex-wrap:nowrap}#ask button{min-height:46px;white-space:nowrap}#gAvg{width:9px;margin-left:-4px}
 #dial,#bar{flex:1 1 0;margin:0!important}#dial button,#bar button{min-height:46px;font-size:17px;padding:2px 6px}#dial #dMid{line-height:1.1}#dMid small{font-size:12px}#full{display:block;flex:0 0 46px!important;font-size:22px!important}.isfull #full{display:none}
@@ -100,6 +101,9 @@ svg{display:block;width:100%;height:182px}
 
 <div class="dev"><div><b>Trainer</b><span id="tState">Not connected</span></div><button id="tBtn">Connect</button></div>
 <div class="dev"><div><b>Heart rate strap</b><span id="hState">Not connected</span></div><button id="hBtn">Connect</button></div>
+
+<div class="dev"><div><b>CORE body temperature</b><span id="cState">Not connected</span></div><button id="cBtn">Connect</button></div>
+<p class="soft">Optional. Shown and recorded only. It never changes the power.</p>
 
 <h2>What the app may do</h2>
 <label for="mode" class="soft">Mode</label>
@@ -133,6 +137,7 @@ svg{display:block;width:100%;height:182px}
 <label>Power smoothing<select id="oSmooth"><option value="1">1 second</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
 <label>Watts per tap<input type="number" id="oWatts" step="1" min="1" max="20"></label>
 <label>Intensity % per tap<input type="number" id="oPct" step="1" min="1" max="10"></label>
+<label>Temperature<select id="oUnit"><option value="C">°C</option><option value="F">°F</option></select></label>
 <label>Beeps<select id="oBeep"><option value="0">Off</option><option value="1">Quiet</option><option value="2">Loud</option></select></label>
 <label>&nbsp;<button id="tryBeep" type="button" style="width:100%;margin-top:4px">Test beep</button></label>
 </div>
@@ -153,7 +158,7 @@ svg{display:block;width:100%;height:182px}
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 10</p>
+<p class="soft">Version 11</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -166,6 +171,7 @@ svg{display:block;width:100%;height:182px}
 <div id="tC"><b id="nC">--</b><span>Cadence</span></div><div><b id="nH">--</b><span id="hLab">Heart rate</span></div>
 <div><b id="nT">--</b><span><span id="tLab">Target W</span><em id="zone"></em></span></div><div id="tP"><b id="nP">--</b><span>Your W</span></div>
 </div>
+<div id="heat" style="display:none"><span id="hTemp"></span><span id="hStrain"></span></div>
 <div id="above"><span id="nextUp"></span><div class="seg" role="group" aria-label="What sets the power"><button id="mDfa">DFA</button><button id="mErg">ERG</button></div><button id="editBtn" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.6v3.2" transform="rotate(0 12 12)"/><path d="M12 2.6v3.2" transform="rotate(45 12 12)"/><path d="M12 2.6v3.2" transform="rotate(90 12 12)"/><path d="M12 2.6v3.2" transform="rotate(135 12 12)"/><path d="M12 2.6v3.2" transform="rotate(180 12 12)"/><path d="M12 2.6v3.2" transform="rotate(225 12 12)"/><path d="M12 2.6v3.2" transform="rotate(270 12 12)"/><path d="M12 2.6v3.2" transform="rotate(315 12 12)"/></svg></button></div>
 <div id="chartBox"><button id="card" hidden></button><button id="zoom" aria-label="Graph of the ride. Tap to zoom"><svg id="chart" aria-hidden="true"></svg><span id="dots" aria-hidden="true"><i></i><i></i><i></i></span></button></div>
 <div id="dock"><div id="ask" role="alertdialog" aria-labelledby="askText" hidden><p id="askText"></p><div class="row"><button id="askYes"></button><button id="askNo"></button></div></div><div class="row" id="dial"><button id="dDown" aria-label="Lower">▼</button><button id="dMid"><b id="dVal"></b><small id="dName"></small></button><button id="dUp" aria-label="Raise">▲</button></div>
@@ -506,6 +512,20 @@ function parseHeart(d) {
   if (f & 16) for (; o + 1 < d.byteLength; o += 2) { const x = d.getUint16(o, true) / 1024 * 1000; if (x >= 200 && x <= 3000) rr.push(x); }   // others can't be heartbeats; the gap they leave is noticed
   return (f & 4) && !(f & 2) ? { hr: 0, rr: [], off: true } : { hr, rr };                // the strap itself says it has no skin contact
 }
+/* CORE's own service, from its published specification (github.com/CoreBodyTemp/CoreBodyTemp). Returns °C, null where not valid.
+   The flags say which fields count. Fields that don't count may be sent anyway or left out, so the length decides which it is */
+const CORE_QUALITY = ['invalid', 'poor', 'fair', 'good', 'excellent'];
+function parseCore(d) {
+  if (d.byteLength < 3) return null;
+  const f = d.getUint8(0), sizes = [2, 2, 1, 1, 1], bits = [1, 2, 4, 16, 32], packed = 3 + sizes.reduce((a, n, i) => a + (f & bits[i] ? n : 0), 0) === d.byteLength;
+  let o = 3; const at = sizes.map((n, i) => { const on = !!(f & bits[i]), here = o; if (on || !packed) o += n; return on && here + n <= d.byteLength ? here : null; });
+  const temp = (p, lo, hi) => { if (p == null) return null; const v = d.getInt16(p, true); if (v === 0x7fff) return null; const c = f & 8 ? (v / 100 - 32) / 1.8 : v / 100; return c >= lo && c <= hi ? Math.round(c * 100) / 100 : null; };
+  const q = at[2] == null ? null : d.getUint8(at[2]), core = temp(1, 30, 45), hsi = at[4] == null ? null : d.getUint8(at[4]), state = q == null ? 3 : q >> 4 & 3;
+  return { core, skin: temp(at[0], 5, 45), quality: q == null ? null : CORE_QUALITY[q & 7] ?? null, hrIn: state === 2 ? true : state === 1 ? false : null, strain: core == null || hsi == null || hsi === 255 ? null : hsi / 10 };
+}
+/* CORE's four heat zones: [below this, name, colour] */
+const HEAT = [[1, 'Zone 1', '#2c5fa8'], [3, 'Zone 2', '#237a55'], [7, 'Zone 3', '#a84f12'], [99, 'Zone 4', '#a02a35']];
+const heatZone = v => HEAT.find(z => v < z[0]);
 const cmdPower = w => { const d = new DataView(new ArrayBuffer(3)); d.setUint8(0, 5); d.setInt16(1, Math.max(0, Math.round(w)), true); return d; };
 const cmdStop = () => new DataView(new Uint8Array([8, 1]).buffer);
 /* FTMS has no true 'release': this asks for a flat road, which leaves ERG and is light on most trainers */
@@ -546,11 +566,11 @@ const showMode = () => { $('modeHelp').textContent = HELP[$('mode').value]; };
 const modeChanged = () => { showMode(); if (plan) say(planNotes()); };
 $('mode').value = 'monitor';   // every session starts here on purpose, whatever was used last
  $('mode').onchange = modeChanged; showMode();
-const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true }, opt = { ...OPT, ...store.get('options') };
-for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto' })) {
+const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
+for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto', unit: 'oUnit' })) {
   const el = $(id), tick = el.type === 'checkbox'; if (tick) el.checked = opt[k]; else el.value = opt[k];
   el.onchange = () => {
-    if (tick) opt[k] = el.checked; else { let v = Number(el.value); if (!v && k !== 'beep') v = OPT[k]; if (el.min) v = Math.min(Number(el.max), Math.max(Number(el.min), v)); opt[k] = v; el.value = v; }
+    if (tick) opt[k] = el.checked; else if (k === 'unit') opt[k] = el.value; else { let v = Number(el.value); if (!v && k !== 'beep') v = OPT[k]; if (el.min) v = Math.min(Number(el.max), Math.max(Number(el.min), v)); opt[k] = v; el.value = v; }
     store.set('options', opt); if (R && !R.over) { draw(); chart(); }
   };
 }
@@ -573,7 +593,9 @@ const say = t => { $('msg').textContent = t || ''; if (t) $('msg').scrollIntoVie
 
 /* ---- devices ---- */
 const live = { power: null, pAt: 0, cadence: null, cAt: 0, hr: null, hAt: 0, rr: [], sec: [], p3: [] };
-const dev = { t: { on: false, name: '' }, h: { on: false, name: '' } };
+const dev = { t: { on: false, name: '' }, h: { on: false, name: '' }, c: { on: false, name: '' } };
+let warmth = null;   // the last reading from CORE, with its time
+const CORE_ID = '00002100-5b1e-4347-b07c-97b514dae121', CORE_OLD = '00004200-f366-40b2-ac37-70cce0aa83b1';
 let demo = null, cp = null, wantCmd = null, sending = false, control = false, trainerError = '', waiting = null;
 let conf = { key: '', watts: null };   // the last command the trainer itself confirmed
 const fresh = (v, at, s = 4) => Date.now() - at < s * 1000 ? v : null;
@@ -630,6 +652,14 @@ async function setupHeart(server, current) {
   c.oncharacteristicvaluechanged = e => { if (current()) { onHeart(parseHeart(e.target.value)); poll(); } };
   await c.startNotifications();
 }
+/* Only listens. Nothing is ever written to CORE */
+async function setupCore(server, current) {
+  const c = await (await server.getPrimaryService(CORE_ID)).getCharacteristic(CORE_ID.replace('2100', '2101'));
+  c.oncharacteristicvaluechanged = e => { const r = current() && parseCore(e.target.value); if (r) warmth = { ...r, at: Date.now() }; };
+  await c.startNotifications();
+  try { const b = (await (await (await server.getPrimaryService(U(0x180f))).getCharacteristic(U(0x2a19))).readValue()).getUint8(0); if (current() && b <= 100) dev.c.name = `${dev.c.device.name || 'CORE'}, battery ${b}%`; } catch {}
+}
+const SETUP = { t: setupTrainer, h: setupHeart, c: setupCore };
 async function link(k, device) {
   const d = dev[k], mine = d.gen = (d.gen || 0) + 1; d.device = device; d.name = device.name || 'Connected'; let wait = 1000, tries = 0; const current = () => d.gen === mine;
   const drop = () => { if (k === 't') { cp = null; lose(); waiting?.done(-1); } }; drop();
@@ -637,7 +667,7 @@ async function link(k, device) {
     try {
       d.busy = !d.was; showDev();
       const gone = new Promise(r => device.addEventListener('gattserverdisconnected', r, { once: true }));
-      const server = await device.gatt.connect(); await (k === 't' ? setupTrainer : setupHeart)(server, current);
+      const server = await device.gatt.connect(); await SETUP[k](server, current);
       if (d.gen !== mine) return; d.on = d.was = true; d.busy = false; wait = 1000; showDev(); await gone;
       if (!current()) return; drop();
     } catch (e) {
@@ -650,11 +680,11 @@ async function link(k, device) {
 async function choose(k) {
   if (!navigator.bluetooth) return say('This browser cannot use Bluetooth. Open this page in Chrome on Android, or in Chrome or Edge on a computer.');
   say(); let d;
-  try { d = await navigator.bluetooth.requestDevice({ filters: [{ services: [U(k === 't' ? 0x1826 : 0x180d)] }] }); }
+  try { d = await navigator.bluetooth.requestDevice(k === 'c' ? { filters: [{ services: [CORE_ID] }, { services: [CORE_OLD] }], optionalServices: [CORE_ID, U(0x180f)] } : { filters: [{ services: [U(k === 't' ? 0x1826 : 0x180d)] }] }); }
   catch (e) { if (e.name !== 'NotFoundError') say(e.message); return; }
   const old = dev[k].device; dev[k].was = false; dev[k].on = false; link(k, d); if (old && old !== d) try { old.gatt.disconnect(); } catch {}
 }
-$('tBtn').onclick = () => choose('t'); $('hBtn').onclick = () => choose('h');
+$('tBtn').onclick = () => choose('t'); $('hBtn').onclick = () => choose('h'); $('cBtn').onclick = () => choose('c');
 async function flush() {               // only the newest command is ever sent
   if (sending || !cp || !wantCmd) return; sending = true;
   try {
@@ -886,9 +916,12 @@ function second() {
   }
   const k = R.dfa?.kinds;
   R.data.push([R.el, w, pw, cad, hr, R.dfa ? +R.dfa.alpha.toFixed(3) : null, R.dfa ? +(R.dfa.artifacts * 100).toFixed(1) : null, s.dfa || watch ? 1 : 0,
-    R.c.med == null ? null : +R.c.med.toFixed(3), sentW, watch ? null : conf.watts, R.i + 1, k ? `missed ${k.missed} extra ${k.extra} moved ${k.moved} lost ${R.dfa.lost}` : null, Date.now(), s.dfa || watch ? R.c.text : R.busy, live.sec.join(' '), watch ? null : written, 0]);
+    R.c.med == null ? null : +R.c.med.toFixed(3), sentW, watch ? null : conf.watts, R.i + 1, k ? `missed ${k.missed} extra ${k.extra} moved ${k.moved} lost ${R.dfa.lost}` : null, Date.now(), s.dfa || watch ? R.c.text : R.busy, live.sec.join(' '), watch ? null : written, 0, ...heatCols()]);
   R.since++; R.rode++; advance();
 }
+/* Body temperature for the record and the screen. Not used for anything else */
+const heatNow = () => warmth && Date.now() - warmth.at < 10000 ? warmth : null;
+const heatCols = () => { const h = heatNow(); return [h?.core ?? null, h?.skin ?? null, h?.strain ?? null, h?.quality ?? null, h?.hrIn == null ? null : h.hrIn ? 1 : 0]; };
 /* A second without pedaling while the clock runs on. The bike is in flat-road mode and no watts are worked out here, so
    nothing can go up. R.rode stands still too: standing doesn't count toward any wait before a rise. */
 function standing(watch, pw, cad, hr) {
@@ -896,7 +929,7 @@ function standing(watch, pw, cad, hr) {
     R.unsure = confirmed() ? 0 : R.unsure + 1; if (R.unsure >= 20) return deaf();
     R.noHr = hr == null ? (R.noHr || 0) + 1 : 0; if (R.noHr >= GONE_PAUSE) return hold('No heart rate for two minutes. Check the strap, then tap Resume.');
   }
-  R.data.push([R.el, null, pw, cad, hr, null, null, 0, null, null, watch ? null : conf.watts, R.i + 1, null, Date.now(), 'Not pedaling. The clock keeps running.', live.sec.join(' '), watch ? null : written, 1]);
+  R.data.push([R.el, null, pw, cad, hr, null, null, 0, null, null, watch ? null : conf.watts, R.i + 1, null, Date.now(), 'Not pedaling. The clock keeps running.', live.sec.join(' '), watch ? null : written, 1, ...heatCols()]);
   advance();
 }
 function deaf() { hold('The trainer stopped confirming commands, so the app is reconnecting to it. Close other trainer apps, then tap Resume.'); try { dev.t.device?.gatt.disconnect(); } catch {} }
@@ -965,6 +998,13 @@ function draw() {
   $('field').style.background = `var(--${k})`; $('state').textContent = k === 'idle' ? t : `DFA · ${t}`;
   $('why').textContent = !R.riding ? (R.held ? `${R.why} Tap Resume to go on.`.replace(/(tap Resume\.) Tap Resume to go on\./, '$1') : R.el ? (opt.auto ? 'Start pedaling to carry on.' : 'The clock keeps running.') : 'The ride starts when you turn the pedals.') + (watch ? '' : conf.key === 'free' ? ' The bike acknowledged flat-road mode.' : dev.t.on ? ' Flat-road mode requested, not acknowledged yet.' : ' The bike may keep its last resistance.') : s.dfa || watch ? c.text : R.busy || (R.back ? `Holding ${s.fixed} W after your break. ${R.back.text || ''}` : '') || `${s.name}: ${s.fixed != null ? `holding ${s.fixed} W` : R.pct !== 100 ? `plan at ${R.pct}%` : 'planned power'}. DFA does not steer this step.`;
   const last = R.data[R.data.length - 1]; $('tLab').textContent = watch ? 'Plan W' : 'Target W'; const tw = watch ? planned(s, R.t) : R.riding && last && last[1] != null ? last[1] : goalWatts(); $('nT').textContent = tw ?? '--'; const z = tw && zoneOf(tw, opt.ftp); $('zone').textContent = z ? z[1] : ''; $('zone').style.background = z ? z[2] : 'none'; $('nP').textContent = live.p3.length ? Math.round(mean(live.p3)) : '--'; $('nH').textContent = hr ?? '--'; $('hLab').textContent = watch ? 'Heart rate' : `BPM, limit ${limitNow()}`; $('nC').textContent = cad == null ? '--' : Math.round(cad);
+  if ($('heat').style.display !== (dev.c.device ? '' : 'none')) { $('heat').style.display = dev.c.device ? '' : 'none'; chart(); }
+  if (dev.c.device) {
+    const h = heatNow(), deg = v => v == null ? '--' : (opt.unit === 'F' ? v * 1.8 + 32 : v).toFixed(1), weak = !h || h.core == null || h.quality === 'invalid' || h.quality === 'poor', zn = h?.strain == null ? null : heatZone(h.strain), em = document.createElement('em');
+    const b = t => { const x = document.createElement('b'); x.textContent = t; return x; };
+    $('heat').classList.toggle('weak', weak); $('hTemp').replaceChildren(...(h ? ['Core ', b(`${deg(h.core)} °${opt.unit}`), h.quality === 'poor' || h.quality === 'invalid' ? ` ${h.quality} signal` : h.hrIn === false ? ' no heart rate' : h.skin == null ? '' : ` skin ${deg(h.skin)}`] : [dev.c.on ? 'CORE: waiting for a reading' : 'CORE lost. Reconnecting…']));
+    if (zn) { em.textContent = zn[1]; em.style.background = zn[2]; } $('hStrain').replaceChildren(...(h ? ['Strain ', b(h.strain == null ? '--' : h.strain.toFixed(1)), ...(zn ? [em] : [])] : []));
+  }
   $('skip').disabled = R.i + 1 >= R.steps.length; $('nL').textContent = R.t > s.dur ? `+${clock(R.t - s.dur)}` : clock(s.dur - R.t); $('stepName').textContent = `${s.name.slice(0, 14)}, ${R.i + 1} of ${R.steps.length}`; 
   const over = R.t - s.dur, rest = Math.max(0, -over) + R.steps.slice(R.i + 1).reduce((x, q) => x + q.dur, 0);
   $('nE').textContent = !toGo ? clock(R.el) : rest || over <= 0 ? clock(rest) : `+${clock(over)}`; $('eLab').textContent = toGo ? 'To go ⇄' : 'Ridden ⇄';
@@ -1026,7 +1066,7 @@ function behind() {
   return out;
 }
 function chart() {
-  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : lite ? 252 : 170, top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
+  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : (lite ? 252 : 170) - (dev.c.device ? 34 : 0), top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
   const end = Math.max(now, next.length ? next[next.length - 1][1] : 0), a = zoom === 0 ? Math.max(0, now - R.t) : zoom === 1 ? Math.max(0, now - 300) : 0, b = Math.max(a + 30, zoom === 0 ? Math.max(now, a + step.dur) : zoom === 1 ? a + 1200 : end);
   const data = R.data.filter(d => d[0] >= a), x = t => (t - a) / (b - a) * W;
   // Watts from zero, heart rate and DFA each on a scale of their own
@@ -1078,6 +1118,8 @@ function finish() {
   if (!R || R.over) return; R.over = true; clearInterval(timer); closeAsk(); shutDown(); dropRide(); try { lock?.release(); } catch {}
   const d = R.data.filter(x => x[7]), a = d.filter(x => x[5] != null && x[6] <= 3).map(x => x[5]), av = i => { const v = d.map(x => x[i]).filter(x => x != null); return v.length ? Math.round(mean(v)) : '--'; };
   $('sum').textContent = `${clock(R.el)} ridden. ` + (a.length ? `DFA could be read for ${Math.round(a.length / d.length * 100)}% of the DFA part. In that time the raw reading averaged ${mean(a).toFixed(2)} and was at or above ${R.c.floor.toFixed(2)} for ${Math.round(a.filter(x => x >= R.c.floor).length / a.length * 100)}%. ${av(2) === '--' ? '' : `${av(2)} W and `}${av(4)} bpm on average. Artifacts averaged ${mean(d.filter(x => x[6] != null).map(x => x[6])).toFixed(1)}%.${watching() ? '' : ` Last target ${R.c.watts} W.`}` : 'No DFA was recorded.');
+  const cols = i => R.data.map(x => x[i]).filter(x => x != null), T = cols(18), HS = cols(20), deg = v => `${(opt.unit === 'F' ? v * 1.8 + 32 : v).toFixed(1)} °${opt.unit}`;
+  if (T.length) $('sum').textContent += ` Core temperature averaged ${deg(mean(T))} and peaked at ${deg(Math.max(...T))}.${HS.length ? ` Heat strain peaked at ${Math.max(...HS).toFixed(1)}.` : ''}`;
   closeStep(false); $('card').hidden = true;
   const table = document.createElement('table'), row = (cells, tag) => { const tr = document.createElement('tr'); cells.forEach(v => { const td = document.createElement(tag); td.textContent = v ?? '--'; tr.append(td); }); table.append(tr); };
   row(['Step', 'Time', 'W', 'DFA', 'bpm', 'rpm'], 'th'); R.sums.forEach(m => row([m.name, clock(m.secs), m.watts, m.dfa?.toFixed(2), m.hr, m.cadence], 'td')); $('sumSteps').replaceChildren(...(R.sums.length ? [table] : []));
@@ -1146,7 +1188,7 @@ $('editBtn').onclick = () => $('edit').hidden ? openEditor() : editor(false); $(
 $('stop').onclick = () => { $('confirm').hidden = false; $('confirm').scrollIntoView({ block: 'center' }); }; $('no').onclick = () => { $('confirm').hidden = true; }; $('yes').onclick = finish;
 $('again').onclick = () => { R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); };
 $('csv').onclick = () => {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped\n' + R.data.map(d => d.map(v => typeof v === 'string' ? `"${v.replace(/"/g, '')}"` : v ?? '').join()).join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr\n' + R.data.map(d => d.map(v => typeof v === 'string' ? `"${v.replace(/"/g, '')}"` : v ?? '').join()).join('\n')], { type: 'text/csv' }));
   a.download = `dfa-ride-${new Date().toLocaleDateString('sv')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 };
 const old = store.get('ride8'); if (old) { old.data = []; old.top ??= Infinity; old.cap ??= Infinity; for (let n = 0; n < old.chunk; n++) old.data.push(...(store.get(`rows.${n}`) || [])); } if (old && Date.now() - old.at < 3 * 3600e3) { $('resume').hidden = false; $('resumeBtn').textContent = `Continue the last ride (${{ monitor: 'watch only', lower: 'only lowers the power', full: 'raises and lowers the power' }[old.s.mode]})`; $('resumeBtn').onclick = () => { openAudio(); demo = null; begin(old).then(() => { if (R) $('resume').hidden = true; }); }; $('discardBtn').onclick = () => { dropRide(); $('resume').hidden = true; }; }

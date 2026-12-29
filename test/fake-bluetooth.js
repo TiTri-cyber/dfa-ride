@@ -3,13 +3,15 @@ window.__cmds = []; window.__min = 0; window.__nohr = false; window.__away = fal
 class Ch {
   constructor(id) { this.id = id; }
   async startNotifications() { return this; }
-  async readValue() { if (window.__min && this.id.includes('2ad8')) { const d = new DataView(new ArrayBuffer(6)); d.setInt16(0, __min, true); d.setInt16(2, 2000, true); return d; } throw Error('none'); }
+  async readValue() { if (this.id.includes('2a19')) return new DataView(new Uint8Array([81]).buffer); if (window.__min && this.id.includes('2ad8')) { const d = new DataView(new ArrayBuffer(6)); d.setInt16(0, __min, true); d.setInt16(2, 2000, true); return d; } throw Error('none'); }
   async writeValueWithResponse(v) { const b = [...new Uint8Array(v.buffer)]; __cmds.push(b); if (__refuse) return; this.oncharacteristicvaluechanged?.({ target: { value: new DataView(new Uint8Array([0x80, b[0], 1]).buffer) } }); }
 }
 const chs = {}, ch = u => chs[u] ??= new Ch(u), one = id => chs[Object.keys(chs).find(k => k.includes(id))];
 const mk = name => { const d = new EventTarget(); d.name = name; d.gatt = { connect: async () => { if (__away) throw Error('away'); return { getPrimaryService: async () => ({ getCharacteristic: async u => ch(u) }) }; }, disconnect() { d.dispatchEvent(new Event('gattserverdisconnected')); } }; return d; };
-window.__dev = { t: mk('Pretend trainer'), h: mk('Pretend strap') };
-Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => o.filters[0].services[0].startsWith('00001826') ? __dev.t : __dev.h } });
+window.__dev = { t: mk('Pretend trainer'), h: mk('Pretend strap'), c: mk('Pretend CORE') };
+/* A CORE reading: the bytes as numbers */
+window.__core = bytes => one('00002101-5b1e').oncharacteristicvaluechanged({ target: { value: new DataView(new Uint8Array(bytes).buffer) } });
+Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => ({ '00001826': __dev.t, '00002100': __dev.c })[o.filters[0].services[0].slice(0, 8)] ?? __dev.h } });
 Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => new EventTarget() } });
 const erg = b => b[1] + 256 * b[2];
 window.__asked = () => { const l = __cmds.filter(x => x[0] === 5 || x[0] === 17).slice(-1)[0]; return !l ? null : l[0] === 5 ? erg(l) : 'flat'; };
