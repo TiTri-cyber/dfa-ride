@@ -522,7 +522,8 @@ function profileFrom(list) {
 function heartLimits(list, run) {
   const of = t => (Array.isArray(list) ? list : []).find(x => x.types?.includes(t)), s = (run ? of('Run') || of('VirtualRun') : of('Ride') || of('VirtualRide')) || {}, ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null;
   const lthr = ok(s.lthr, 100, 210), max = ok(s.max_hr, 110, 230); if (!lthr) return null;
-  const z2 = ok(s.hr_zones?.[1], lthr * .8, lthr * .95), easy = z2 ?? Math.round(lthr * .9), hard = Math.min(Math.round(lthr * 1.05), max && max > lthr ? max - 3 : 999);
+  const z2 = ok(s.hr_zones?.[1], lthr * .8, lthr * .95), easy = z2 ?? Math.round(lthr * .9), hard = Math.min(Math.round(lthr * 1.05), max ? max - 3 : 999);
+  if (hard < lthr || hard <= easy) return null;   // a maximum at, under or right above the threshold: one of the two is wrong, so suggest nothing
   return { lthr, max, easy, hard, own: z2 != null };
 }
 const planned = (s, t) => s.ramp ? Math.round(s.lo + (s.hi - s.lo) * Math.min(1, t / s.dur)) : Math.round((s.lo + s.hi) / 2);

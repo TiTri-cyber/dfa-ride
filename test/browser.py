@@ -262,6 +262,12 @@ async def heart_rate_limits_are_suggested(b):
     await p.p.click('#hrUse'); assert await get('hrcap', 'hrhard') == ['144', '168'] and not await p.seen('hrUse') and 'your limits now' in await p.text('hrTipText'); await p.p.select_option('#mode', 'run'); t = await p.text('hrTipText'); assert 'running' in t and '149' in t and '174' in t and 'zone 2' in t, t; assert await get('runHr', 'runHard') == ['150', '175']; await p.shot('limits')
     await p.p.click('#hrUse'); assert await get('runHr', 'runHard', 'hrcap', 'hrhard') == ['149', '174', '144', '168']; await p.p.fill('#runHr', '145'); assert await p.seen('hrUse'); await start_run(p, pod=False, runHr=None); assert await p.js("JSON.parse(localStorage.getItem('dfaride.settings4')).runHard") == 174; return p
 
+@test
+async def limits_that_contradict_are_not_suggested(b):
+    p = await Page().open(b); p.settings = [{'types': ['Ride'], 'ftp': 250, 'lthr': 160, 'max_hr': 155}, {'types': ['Run'], 'lthr': 170, 'max_hr': 170}]; await p.load(('Easy', [STEP(1200, 50)])); await p.wait(500)
+    for mode in ('lower', 'run'): await p.p.select_option('#mode', mode); assert not await p.seen('hrUse'), (mode, await p.text('hrTipText'))
+    return p
+
 # ---- never lose a ride by accident ----
 async def reopen(p): await p.p.goto('https://app.test/')
 async def kept(p): return await p.js("(() => { const k = JSON.parse(localStorage.getItem('dfaride.ride8') || 'null'); let n = 0; if (k) for (let i = 0; i < k.chunk; i++) n += JSON.parse(localStorage.getItem('dfaride.rows.' + i) || '[]').length; return n; })()")
