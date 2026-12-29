@@ -525,6 +525,32 @@ async def run_goes_on_and_survives_closing(b):
 async def stryd_lost_never_stops_the_run(b):
     p = await Page().open(b); await start_run(p); await run(p, 30); await p.js("(() => { __dev.s.gatt.connect = async () => { throw Error('away'); }; __dev.s.gatt.disconnect(); })()"); n = secs(await p.text('nE')); await run(p, 15, w=0)
     assert 'Stryd lost' in await p.text('warn') and await p.text('nP') == '--' and not await paused(p) and secs(await p.text('nE')) >= n + 14; await p.end(); assert (await p.rows())[-1]['power_w'] == ''; return p
+async def fit(p, button):
+    """The file for Garmin: its name and the numbers in its session message (18)"""
+    async with p.p.expect_download() as d: await p.p.click(button)
+    d = await d.value; b = open(await d.path(), 'rb').read(); assert b[8:12] == b'.FIT' and int.from_bytes(b[4:8], 'little') == len(b) - 16, b[:14]; i, defs, last = 14, {}, None
+    while i < len(b) - 2:
+        h = b[i]; i += 1
+        if h & 64:
+            n, k = int.from_bytes(b[i + 2:i + 4], 'little'), b[i + 4]; f = [(b[i + 5 + 3 * j], b[i + 6 + 3 * j]) for j in range(k)]; i += 5 + 3 * k
+            if h & 32: k = b[i]; f += [(-1, b[i + 2 + 3 * j]) for j in range(k)]; i += 1 + 3 * k
+            defs[h & 15] = n, f
+        else:
+            m = {}; n, f = defs[h]
+            for num, size in f: m[num] = int.from_bytes(b[i:i + size], 'little'); i += size
+            if n == 18: last = m
+    return d.suggested_filename, last
+@test
+async def run_can_be_saved_for_garmin(b):
+    """At the end and from the setup page. It never passes for the saved copy: that is the CSV"""
+    p = await Page().open(b); await start_run(p); await run(p, 60); await p.p.click('#pause'); await p.wait(); await run(p, 20); await p.p.click('#pause'); await p.wait(); await run(p, 40); await p.end(); await p.shot('done-run')
+    name, s = await fit(p, '#fit'); assert name.startswith('dfa-run-20') and name.endswith('.fit'), name; assert s[5] == 1 and s[6] == 1 and s[20] == 213, s; assert 96 <= s[8] / 1000 <= 106 and s[7] - s[8] >= 14000, (s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5, s[9]
+    assert 'connect.garmin.com' in await p.text('fitNote') and 'watch recorded the same run' in await p.text('fitNote'); await p.shot('done-run-saved'); await p.p.click('#again'); await p.shot('kept-run'); assert (await fit(p, '#keptFit'))[1] == s
+    await p.p.click('#go'); assert 'CSV has not been saved yet' in await p.text('eraseText'), await p.text('eraseText'); return p
+@test
+async def ride_can_be_saved_for_garmin(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.end(); name, s = await fit(p, '#fit'); assert name.startswith('dfa-ride-20') and s[5] == 2 and s[6] == 6 and 9 not in s and s[16] > 60 and s[20] > 30, (name, s); assert 'asleep' not in await p.text('fitNote')
+    await p.p.click('#again'); await p.p.click('#demo'); await p.wait(9000); await p.end(); assert await p.seen('csv') and not await p.seen('fit'), 'a pretend ride can be sent to Garmin'; return p
 PACE = lambda secs, a, b, **k: {'duration': secs, '_pace': {'start': a, 'end': b}, **k}
 RUN = [PACE(120, 0, 2.4, warmup=True), {'reps': 2, 'steps': [PACE(60, 3.3, 3.5, text='Threshold'), PACE(40, 2.2, 2.5, intensity='recovery')]}, PACE(3000, 2.5, 2.9)]
 async def pick_run(p, steps=RUN):
