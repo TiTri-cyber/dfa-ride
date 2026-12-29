@@ -17,7 +17,7 @@ class Page:
     """One fresh browser page and what a rider can do on it"""
     async def open(self, browser, size=(390, 733)):
         c = await browser.new_context(viewport={'width': size[0], 'height': size[1]}, is_mobile=True, has_touch=True, device_scale_factor=2, accept_downloads=True)
-        self.p = await c.new_page(); self.c = c; self.errors = []; self.p.on('pageerror', lambda e: self.errors.append(str(e))); self.rides = []; self.status = 200; self.settings = []
+        self.p = await c.new_page(); self.c = c; self.errors = []; self.p.on('pageerror', lambda e: self.errors.append(str(e))); self.rides = []; self.runs = []; self.status = 200; self.settings = []
         await self.p.clock.install(); await self.p.add_init_script(FAKE)
         await self.p.route('https://app.test/', lambda r: r.fulfill(body=HTML, content_type='text/html')); await self.p.route('https://intervals.icu/**', self.api)
         await self.p.goto('https://app.test/'); return self
@@ -26,7 +26,7 @@ class Page:
         if self.status != 200: return await r.fulfill(status=self.status, headers=h, body='')
         if 'sport-settings' in r.request.url: return await r.fulfill(headers=h, json=self.settings)
         day = r.request.url.split('oldest=')[1][:10]
-        await r.fulfill(headers=h, json=[{'name': n, 'type': 'Ride', 'start_date_local': day + 'T08:00:00', 'icu_ftp': 243, 'workout_doc': {'steps': s}} for n, s in self.rides])
+        await r.fulfill(headers=h, json=[{'name': n, 'type': 'Ride', 'start_date_local': day + 'T08:00:00', 'icu_ftp': 243, 'workout_doc': {'steps': s}} for n, s in self.rides] + [{'name': n, 'type': 'Run', 'start_date_local': day + 'T08:00:00', 'workout_doc': {'threshold_pace': 3.353, 'steps': s}} for n, s in self.runs])
     async def text(self, i): return (await self.p.inner_text('#' + i)).strip()
     async def seen(self, i): return await self.p.is_visible('#' + i)
     async def js(self, code, arg=None): return await self.p.evaluate(code, arg)
@@ -273,7 +273,8 @@ async def back_does_nothing_during_a_ride(b):
 async def start_run(p, pod=True, trainer=False, at1=165, **f):
     await p.js("n => { window.__r = new Rider(n); window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } }); }", at1)
     await p.p.select_option('#mode', 'run'); assert await p.seen('sBtn') and not await p.seen('tBtn') and not await p.seen('start') and await p.text('go') == 'Start run'
-    for k, v in {'runMin': 45, 'runHr': 150, **f}.items(): await p.p.fill('#' + k, str(v))
+    for k, v in {'runMin': 45, 'runHr': 150, **f}.items():
+        if v is not None: await p.p.fill('#' + k, str(v))
     if trainer: await p.js("document.querySelector('#tBtn').click()")
     if pod: await p.p.click('#sBtn')
     await p.p.click('#hBtn'); await p.wait(); await p.p.click('#go'); await p.wait(); assert await p.seen('ride'), await p.text('msg')
@@ -298,7 +299,7 @@ async def run_without_stryd_says_speed_up(b):
     await p.ride(50, strapOnly=True); assert not await p.seen('tell') and 'Hold this speed' in await p.text('why'), await p.text('why'); assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; assert r[-1]['pod_speed_mph'] == ''; return p
 @test
 async def run_says_slow_down(b):
-    p = await Page().open(b); await start_run(p, at1=60, runHr=200); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t or 'Slow down 0.2 mph DFA averaged' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
+    p = await Page().open(b); await start_run(p, at1=60, runHr=200, runHard=210); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t or 'Slow down 0.2 mph DFA averaged' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
     await p.p.click('#tell'); assert not await p.seen('tell'); await p.c.close()
     p = await Page().open(b); await start_run(p, runHr=105); n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 105' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); assert not await p.seen('tell'), 'advice stays up during a pause'; return p
 @test
@@ -309,6 +310,25 @@ async def run_goes_on_and_survives_closing(b):
 async def stryd_lost_never_stops_the_run(b):
     p = await Page().open(b); await start_run(p); await run(p, 30); await p.js("(() => { __dev.s.gatt.connect = async () => { throw Error('away'); }; __dev.s.gatt.disconnect(); })()"); n = secs(await p.text('nE')); await run(p, 15, w=0)
     assert 'Stryd lost' in await p.text('warn') and await p.text('nP') == '--' and not await paused(p) and secs(await p.text('nE')) >= n + 14; await p.end(); assert (await p.rows())[-1]['power_w'] == ''; return p
+PACE = lambda secs, a, b, **k: {'duration': secs, '_pace': {'start': a, 'end': b}, **k}
+RUN = [PACE(120, 0, 2.4, warmup=True), {'reps': 2, 'steps': [PACE(60, 3.3, 3.5, text='Threshold'), PACE(40, 2.2, 2.5, intensity='recovery')]}, PACE(3000, 2.5, 2.9)]
+async def pick_run(p, steps=RUN):
+    p.runs = [('Intervals', steps)]; p.rides = [('Bike day', STEADY)]; await p.p.select_option('#mode', 'run'); await p.p.click('#icu summary'); await p.p.fill('#key', 'pretend'); await p.p.click('#load'); await p.p.wait_for_function("!document.querySelector('#load').disabled")
+@test
+async def run_workout_from_intervals(b):
+    p = await Page().open(b); await pick_run(p); t = await p.text('rides'); assert 'Intervals' in t and 'Bike day' not in t and 'up to 7.8 mph' in t and '50 min can follow DFA' in t, t; await p.p.click('#rides button'); assert '5.6–6.5 mph' in await p.text('pSteps') and not await p.seen('runMin'), await p.text('pSteps'); await p.shot('run-plan')
+    await start_run(p, runMin=None); await run(p, 3); t = (await p.text('tell')).replace('\n', ' '); assert '5.4 mph for 2:00' in t and 'Warm-up, step 1 of 6' in t, t; await p.wait(1500); assert 'Set the belt to 5.4' in (await p.js('__said'))[0], await p.js('__said')
+    assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and not await p.seen('editBtn')
+    await run(p, 122); t = (await p.text('tell')).replace('\n', ' '); assert '7.6 mph for 1:00' in t and 'Threshold' in t, t; await p.shot('tell-step'); assert 'Following the plan: 7.4–7.8 mph' in await p.text('why'), await p.text('why')
+    await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'Then DFA' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
+    for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
+        await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.js('scrollTo(0, 0)'); m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, above: r('#above').bottom, dock: r('#dock').top }; })()"); assert m['over'] == 0 and max(m['chart'], m['above']) <= m['dock'] + 1, (name, m)
+    assert await p.js('__cmds.length') == 0; await reopen(p); assert 'treadmill run' in await p.text('resumeBtn'); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert '6 of 6' in await p.text('stepName'); return p
+@test
+async def run_and_bike_plans_never_mix(b):
+    p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await p.p.select_option('#mode', 'full'); assert await p.text('rides') == '' and not await p.seen('planned') and await p.seen('simple'); await p.p.click('#load'); await p.p.wait_for_function("!document.querySelector('#load').disabled")
+    t = await p.text('rides'); assert 'Bike day' in t and 'Intervals' not in t, t; await p.p.click('#rides button'); await p.p.select_option('#mode', 'monitor'); assert await p.seen('planned'), 'a bike plan was lost between bike modes'; await p.p.select_option('#mode', 'run'); assert not await p.seen('planned') and await p.seen('runMin')
+    return p
 @test
 async def run_layout(b):
     for pod in (True, False):

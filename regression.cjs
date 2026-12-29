@@ -3,7 +3,7 @@
 let seed = 12345; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const fs = require('fs'), path = require('path'), file = process.argv[2] || [path.join(__dirname, 'index.html'), path.join(__dirname, '../index.html')].find(fs.existsSync);
 const src = fs.readFileSync(file, 'utf8').match(/CORE-START[^\n]*\n([\s\S]*?)\/\*CORE-END/)[1];
-const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach}')();
+const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach,runStepsFrom,beltFor}')();
 let bad = 0; const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${got === undefined ? '' : ` (${got})`}`); };
 const S = { target: 1, floor: .75, start: 145, min: 90, max: 190, hrcap: 140, hrhard: 170, abs: 250, mode: 'full' };
 // controller: never up without every signal
@@ -91,4 +91,10 @@ check('graph: 1.6, 1.8 and 1.9 at different heights, 2.1 at the top', Math.abs(M
   const never = (n, x) => check(`run: never faster ${n}`, !go(3600, t => ({ alpha: 1.4, med: 1.4, ...x(t) })).includes('0.2'), go(3600, t => ({ alpha: 1.4, med: 1.4, ...x(t) })));
   never('near the limit', () => ({ hr: 147 })); never('without heart rate', () => ({ hr: null })); never('with bad beats', () => ({ artifacts: .02 })); never('on dirty readings', t => ({ alpha: t % 3 ? 1.4 : null })); never('while the speed keeps changing', t => ({ mph: 5 + (Math.floor(t / 200) % 2) * .5 }));
   check('run: a change of speed restarts the wait', go(1000, t => ({ alpha: 1.3, med: 1.3, mph: t < 500 ? 5 : 5.6 })).startsWith('[[80'), go(1000, t => ({ alpha: 1.3, med: 1.3, mph: t < 500 ? 5 : 5.6 }))); }
+// Runs from Intervals.icu. Threshold 8:00 a mile is 3.353 m/s
+{ const V = (a, b = a) => ({ start: a, end: b }), T = 3.353, e = M.runStepsFrom({ workout_doc: { threshold_pace: T, lthr: 166, ftp: 298, steps: [{ duration: 600, warmup: true, _pace: V(0, 2.4) }, { duration: 1800, _pace: V(2.5, 2.9) }, { reps: 2, steps: [{ duration: 180, _pace: V(3.3, 3.5) }, { duration: 120, _pace: V(2.2, 2.5) }] }, { distance: 1609.344, _pace: V(2.682) }, { duration: 1200, _hr: V(130, 140) }, { duration: 300, pace: { value: 100, units: '%pace' } }, { duration: 300 }, { distance: 400 }, { duration: 300, cooldown: true, _power: V(180, 200) }] } });
+  check('run plan: steps, repeats and speeds', e.length === 11 && e.map(x => M.beltFor(x.mph)).join() === '5.4,6.1,7.6,5.3,7.6,5.3,6,,7.5,,', e.map(x => M.beltFor(x.mph)).join());
+  check('run plan: only long easy steps follow DFA', e.map(x => +x.dfa).join('') === '01000011000', e.map(x => +x.dfa).join('')); check('run plan: hard steps', e.map(x => +x.hard).join('') === '00101000100', e.map(x => +x.hard).join(''));
+  check('run plan: a distance becomes time', e[6].dur === 600, e[6].dur); check('run plan: other targets as text', e[7].aim === '130–140 bpm' && e[10].aim === '180–200 W' && e[0].aim === 'up to 5.4 mph', [e[7].aim, e[10].aim, e[0].aim].join()); check('run plan: no length is reported', e.problems.length === 1 && e.problems[0].includes('no length'));
+  const c = new M.Coach(); let said = 0, slow = 0; for (let t = 0; t < 2000; t++) { const a = c.tick({ t, alpha: .5, artifacts: 0, med: .5, hr: t < 1500 ? 170 : 180, mph: null, target: 1, floor: .75, limit: 175, plan: 'x' }); if (a) t < 1500 ? said++ : slow++; } check('run plan: in a planned step only heart rate speaks', said === 0 && slow > 0, [said, slow].join()); }
 console.log(bad ? `${bad} FAILED` : 'All passed'); process.exitCode = bad ? 1 : 0;
