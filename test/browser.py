@@ -325,6 +325,19 @@ async def full_storage_is_never_hidden(b):
         r = await p.rows(); t = [int(x['second']) for x in r]; assert t == list(range(len(t))) and len(t) >= rows + 19, (part, len(t), rows, t[:2], t[-2:]); await p.c.close()
     p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js(FULL, 'rows'); await p.ride(20); await p.end(); assert 'could not keep' in await p.text('keptNote'), await p.text('keptNote'); return p
 @test
+async def new_ride_never_drops_an_unsaved_end(b):
+    """Found by the reviewer: storage fails for the last part, End ride, New ride: the rows were still in memory and were thrown away"""
+    for part, good in (('rows', 60), ('ride8', 60), ('rows', 0)):
+        who = f'{part} after {good} s'; p = await Page().open(b); await p.start(STEADY)
+        if not good: await p.js(FULL, part)
+        await p.ride(good or 5)
+        if good: await p.js(FULL, part)
+        await p.ride(23); await p.end(); n = len(await p.rows()); assert n >= good + 23 - 1 or not good and n >= 27, (who, n)
+        await p.p.click('#again'); await p.wait(); assert await p.seen('done') and not await p.seen('setup'), f'{who}: thrown away on one tap'; assert 'in your downloads' in await p.text('keptNote'), await p.text('keptNote'); assert len(await p.rows()) == n, 'the full ride can no longer be saved'; await p.shot('unsaved-end')
+        await p.js("() => { window.__full = '' }"); await p.p.click('#again'); await p.wait(); assert await p.seen('setup') and await kept(p) == n and 'was not finished' not in await p.text('keptText'), f'{who}: not saved once there was room: {await kept(p)}, {await p.text("keptText")}'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js(FULL, 'rows'); await p.ride(23); await p.end(); await p.p.click('#again'); await p.wait(); assert await p.seen('done') and 'has not been saved' in await p.text('keptNote') and 'Delete' in await p.text('again'), await p.text('keptNote')
+    await p.p.click('#again'); await p.wait(); assert await p.seen('setup') and not await p.seen('resume'), 'a part of the ride passes for the whole'; await p.p.click('#go'); await p.wait(); assert await p.seen('ride'); await p.ride(5); await p.end(); assert await p.text('again') == 'New ride'; return p
+@test
 async def damaged_save_says_so(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(85); await reopen(p); await p.js("localStorage.setItem('dfaride.rows.3', '[[1,')"); await reopen(p); assert 'could be read' in await p.text('keptText') and not await p.seen('resumeBtn'), await p.text('keptText')
     async with p.p.expect_download() as d: await p.p.click('#keptCsv')
