@@ -3,7 +3,7 @@
 let seed = 12345; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const fs = require('fs'), path = require('path'), file = process.argv[2] || [path.join(__dirname, 'index.html'), path.join(__dirname, '../index.html')].find(fs.existsSync);
 const src = fs.readFileSync(file, 'utf8').match(/CORE-START[^\n]*\n([\s\S]*?)\/\*CORE-END/)[1];
-const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone}')();
+const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach}')();
 let bad = 0; const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${got === undefined ? '' : ` (${got})`}`); };
 const S = { target: 1, floor: .75, start: 145, min: 90, max: 190, hrcap: 140, hrhard: 170, abs: 250, mode: 'full' };
 // controller: never up without every signal
@@ -77,4 +77,18 @@ check('graph: 1.6, 1.8 and 1.9 at different heights, 2.1 at the top', Math.abs(M
   check('CORE: Fahrenheit becomes Celsius', Math.abs(p(0x08, ...le(10040)).core - 38) < .001); check('CORE: strain 0.0 counts, 255 does not', p(0x20, ...le(3700), 0).strain === 0 && p(0x20, ...le(3700), 255).strain === null);
   check('CORE: unused fields left out or sent anyway', p(0x24, ...le(3800), 0x23, 31).strain === 3.1 && p(0x24, ...le(3800), 9, 9, 9, 9, 0x23, 0, 31).strain === 3.1 && p(0x24, ...le(3800), 0x23, 31).quality === 'good'); check('CORE: broken or absurd data', p(0) === null && p(0, ...le(2000)).core === null && p(0x37, ...le(3800), 1).skin === null);
   check('CORE: heat zones', [0, .9, 1, 2.9, 3, 6.9, 7, 12].map(v => M.heatZone(v)[1].slice(-1)).join('') === '11223344'); }
+// Foot pod
+{ const v = (...b) => new DataView(new Uint8Array(b).buffer), j = JSON.stringify;
+  check('foot pod: power alone', j(M.parsePower(v(0, 0, 213, 0))) === '{"power":213,"crank":null}'); check('foot pod: cadence after every other field', j(M.parsePower(v(0x35, 0, 44, 1, 50, 9, 9, 1, 2, 3, 4, 5, 6, 16, 0, 0, 4))) === '{"power":300,"crank":[16,1024]}', j(M.parsePower(v(0x35, 0, 44, 1, 50, 9, 9, 1, 2, 3, 4, 5, 6, 16, 0, 0, 4))));
+  check('foot pod: short data', M.parsePower(v(0, 0)) === null && M.parsePower(v(32, 0, 213, 0, 1)).crank === null && M.parseRun(v(0, 1)) === null);
+  check('foot pod: cadence, also when the counters start over', M.turning([10, 0], [12, 1365]).toFixed(0) === '90' && M.turning([65535, 65000], [1, 829]).toFixed(0) === '90' && M.turning([5, 5], [5, 5]) === null);
+  check('foot pod: speed', Math.abs(M.parseRun(v(0, 0, 3, 85)).mph - 6.71) < .01 && M.parseRun(v(0, 0, 3, 85)).cadence === 85); check('steps a minute from one foot or both', M.stepsPerMin(85) === 170 && M.stepsPerMin(172) === 172 && M.stepsPerMin(null) === null); }
+// Treadmill advice
+{ const go = (n, f, from = 0) => { const c = new M.Coach(from), out = []; for (let t = from; t < from + n; t++) { const a = c.tick({ t, alpha: 1, artifacts: 0, med: 1, hr: 130, mph: null, target: 1, floor: .75, limit: 150, ...f(t) }); if (a) out.push([t, a.by]); } return JSON.stringify(out); };
+  check('run: on target stays silent', go(3600, t => ({ alpha: 1 + .14 * Math.sin(t / 40) })) === '[]'); check('run: above the goal, faster from 10 minutes on, 5 minutes apart', go(1300, () => ({ alpha: 1.3, med: 1.3 })) === '[[600,0.2],[900,0.2],[1200,0.2]]', go(1300, () => ({ alpha: 1.3, med: 1.3 })));
+  check('run: below the goal, slower', go(700, () => ({ alpha: .82, med: .82 })) === '[[300,-0.2],[600,-0.2]]'); check('run: under the floor comes sooner', go(400, () => ({ alpha: .6, med: .6 })) === '[[180,-0.3],[360,-0.3]]', go(400, () => ({ alpha: .6, med: .6 })));
+  check('run: heart rate over the limit, whatever DFA says', go(200, () => ({ alpha: null, med: null, hr: 160 })) === '[[19,-0.3],[139,-0.3]]', go(200, () => ({ alpha: null, med: null, hr: 160 })));
+  const never = (n, x) => check(`run: never faster ${n}`, !go(3600, t => ({ alpha: 1.4, med: 1.4, ...x(t) })).includes('0.2'), go(3600, t => ({ alpha: 1.4, med: 1.4, ...x(t) })));
+  never('near the limit', () => ({ hr: 147 })); never('without heart rate', () => ({ hr: null })); never('with bad beats', () => ({ artifacts: .02 })); never('on dirty readings', t => ({ alpha: t % 3 ? 1.4 : null })); never('while the speed keeps changing', t => ({ mph: 5 + (Math.floor(t / 200) % 2) * .5 }));
+  check('run: a change of speed restarts the wait', go(1000, t => ({ alpha: 1.3, med: 1.3, mph: t < 500 ? 5 : 5.6 })).startsWith('[[80'), go(1000, t => ({ alpha: 1.3, med: 1.3, mph: t < 500 ? 5 : 5.6 }))); }
 console.log(bad ? `${bad} FAILED` : 'All passed'); process.exitCode = bad ? 1 : 0;

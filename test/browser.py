@@ -252,6 +252,58 @@ async def back_does_nothing_during_a_ride(b):
     for _ in range(2): await p.js('history.back()'); await p.p.wait_for_function("!document.querySelector('#card').hidden"); await p.shot('back'); await p.ride(5); assert await p.seen('ride') and not await paused(p); await p.js("document.querySelector('#card').click()")
     assert secs(await p.text('nE')) >= n + 9; return p
 
+# ---- treadmill run ----
+async def start_run(p, pod=True, trainer=False, at1=165, **f):
+    await p.js("n => { window.__r = new Rider(n); window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } }); }", at1)
+    await p.p.select_option('#mode', 'run'); assert await p.seen('sBtn') and not await p.seen('tBtn') and not await p.seen('start') and await p.text('go') == 'Start run'
+    for k, v in {'runMin': 45, 'runHr': 150, **f}.items(): await p.p.fill('#' + k, str(v))
+    if trainer: await p.js("document.querySelector('#tBtn').click()")
+    if pod: await p.p.click('#sBtn')
+    await p.p.click('#hBtn'); await p.wait(); await p.p.click('#go'); await p.wait(); assert await p.seen('ride'), await p.text('msg')
+async def run(p, secs, w=213, mph=5.4, cad=84):
+    for _ in range(secs):
+        if w: await p.js('([w, m, c]) => __pod(w, m, c)', [w, mph, cad])
+        await p.ride(1, strapOnly=True)
+@test
+async def run_uses_stryd_and_never_commands(b):
+    """Also with a trainer connected by mistake that sends its own power"""
+    p = await Page().open(b); await start_run(p, trainer=True)
+    for _ in range(5): await p.js('__pod(213, 5.4, 84)'); await p.ride(1, power=99)
+    await run(p, 60); assert await p.text('nT') == '5.4' and await p.text('nP') == '213' and await p.text('nC') == '168', (await p.text('nT'), await p.text('nP'), await p.text('nC')); await run(p, 160); assert await p.text('a1') != '--', 'no DFA'
+    await p.p.click('#pause'); await p.wait(); n = await p.text('nE'); await run(p, 5); assert await paused(p) and n == await p.text('nE'); await p.p.click('#pause'); await p.wait(); await run(p, 5); assert not await paused(p)
+    assert await p.js('__cmds.length') == 0, 'the trainer got commands during a run'; await p.end(); assert '5.4 mph on average' in await p.text('sum') and 'Run finished' in await p.text('doneTitle')
+    r = await p.rows(); x = r[50]; assert x['power_w'] == '213' and x['cadence'] == '168' and x['pod_cadence_raw'] == '84' and abs(float(x['pod_speed_mph']) - 5.4) < .02 and x['written_w'] == '', x; assert r[3]['power_w'] == '213', 'took the power of the trainer'
+    await p.p.click('#again'); await p.p.select_option('#mode', 'full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.p.click('#eraseGo') if await p.seen('erase') else None; await p.ride(20); assert 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
+@test
+async def run_without_stryd_says_speed_up(b):
+    p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 590, w=0); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'advice in the first ten minutes'
+    n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n, await p.text('why'); await p.wait(1200); t = (await p.text('tell')).replace('\n', ' '); assert 'Speed up 0.2 mph' in t and not await p.seen('nT') and 'DFA averaged' in await p.text('tell'), await p.text('tell'); assert await p.js('__said') == ['Speed up by 0.2']; await p.shot('tell-lite')
+    await p.ride(50, strapOnly=True); assert not await p.seen('tell') and 'Hold this speed' in await p.text('why'), await p.text('why'); assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; assert r[-1]['pod_speed_mph'] == ''; return p
+@test
+async def run_says_slow_down(b):
+    p = await Page().open(b); await start_run(p, at1=30, runHr=200); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'Slow down 0.3 mph' in (await p.text('tell')).replace('\n', ' ') and 'under your floor' in await p.text('tell'), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
+    await p.p.click('#tell'); assert not await p.seen('tell'); await p.c.close()
+    p = await Page().open(b); await start_run(p, runHr=105); n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 105' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); assert not await p.seen('tell'), 'advice stays up during a pause'; return p
+@test
+async def run_goes_on_and_survives_closing(b):
+    p = await Page().open(b); await p.option('oExtend', False); await start_run(p, pod=False, runMin=5); await run(p, 290, w=0); assert not await p.seen('tP') and not await p.seen('tC'); await run(p, 20, w=0); assert await p.seen('ride') and (await p.text('nL')).startswith('+'), 'the run ended by itself'
+    await reopen(p); assert 'treadmill run' in await p.text('resumeBtn'); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert not await p.seen('skip'); await p.p.click('#pause'); await p.wait(); await run(p, 5, w=0); assert not await paused(p) and 'Next check' in await p.text('why'), await p.text('why'); return p
+@test
+async def stryd_lost_never_stops_the_run(b):
+    p = await Page().open(b); await start_run(p); await run(p, 30); await p.js("(() => { __dev.s.gatt.connect = async () => { throw Error('away'); }; __dev.s.gatt.disconnect(); })()"); n = secs(await p.text('nE')); await run(p, 15, w=0)
+    assert 'Stryd lost' in await p.text('warn') and await p.text('nP') == '--' and not await paused(p) and secs(await p.text('nE')) >= n + 14; await p.end(); assert (await p.rows())[-1]['power_w'] == ''; return p
+@test
+async def run_layout(b):
+    for pod in (True, False):
+        p = await Page().open(b); await start_run(p, pod=pod); await p.js("document.querySelector('#cBtn').click()"); await p.wait(); await run(p, 200, w=213 if pod else 0); await run(p, 200, w=220 if pod else 0, mph=5.6)
+        for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390), ('small', 360, 640)):
+            await p.p.set_viewport_size({'width': w, 'height': h}); await p.js('b => __core(b)', WARM)
+            if pod: await p.js('__pod(220, 5.6, 84)')
+            await p.wait(1000); await p.shot(f'run-{"pod" if pod else "lite"}-{name}'); await p.js('scrollTo(0, 0)')
+            m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, nums: r('.nums').bottom, dock: r('#dock').top }; })()"); assert m['over'] == 0 and (name == 'small' or max(m['chart'], m['nums']) <= m['dock'] + 1), (pod, name, m)
+        if pod: await p.c.close()
+    return p
+
 # ---- CORE body temperature ----
 WARM = [0x37, *(3865).to_bytes(2, 'little'), *(3420).to_bytes(2, 'little'), 0, 0, 0x23, 120, 39]
 async def ride_with_core(p, secs, data=WARM, **o):

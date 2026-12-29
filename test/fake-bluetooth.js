@@ -8,10 +8,14 @@ class Ch {
 }
 const chs = {}, ch = u => chs[u] ??= new Ch(u), one = id => chs[Object.keys(chs).find(k => k.includes(id))];
 const mk = name => { const d = new EventTarget(); d.name = name; d.gatt = { connect: async () => { if (__away) throw Error('away'); return { getPrimaryService: async () => ({ getCharacteristic: async u => ch(u) }) }; }, disconnect() { d.dispatchEvent(new Event('gattserverdisconnected')); } }; return d; };
-window.__dev = { t: mk('Pretend trainer'), h: mk('Pretend strap'), c: mk('Pretend CORE') };
+window.__dev = { t: mk('Pretend trainer'), h: mk('Pretend strap'), c: mk('Pretend CORE'), s: mk('Stryd') };
+/* The foot pod: watts, steps so far and time for the crank fields, and speed (mph) and one-foot cadence */
+let podTurns = 65500, podTime = 65000;
+window.__pod = (w, mph, cad) => { podTurns = (podTurns + 2) % 65536; podTime = (podTime + Math.round(2 * 61440 / cad)) % 65536; const p = new DataView(new ArrayBuffer(8)); p.setUint16(0, 32, true); p.setInt16(2, w, true); p.setUint16(4, podTurns, true); p.setUint16(6, podTime, true); one('2a63').oncharacteristicvaluechanged({ target: { value: p } });
+  if (mph != null) { const r = new DataView(new ArrayBuffer(4)); r.setUint16(1, Math.round(mph / 2.236936 * 256), true); r.setUint8(3, cad); one('2a53').oncharacteristicvaluechanged({ target: { value: r } }); } };
 /* A CORE reading: the bytes as numbers */
 window.__core = bytes => one('00002101-5b1e').oncharacteristicvaluechanged({ target: { value: new DataView(new Uint8Array(bytes).buffer) } });
-Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => ({ '00001826': __dev.t, '00002100': __dev.c })[o.filters[0].services[0].slice(0, 8)] ?? __dev.h } });
+Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => o.filters[0].namePrefix === 'Stryd' ? __dev.s : ({ '00001826': __dev.t, '00002100': __dev.c })[o.filters[0].services[0].slice(0, 8)] ?? __dev.h } });
 Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => new EventTarget() } });
 const erg = b => b[1] + 256 * b[2];
 window.__asked = () => { const l = __cmds.filter(x => x[0] === 5 || x[0] === 17).slice(-1)[0]; return !l ? null : l[0] === 5 ? erg(l) : 'flat'; };
