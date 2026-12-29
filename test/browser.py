@@ -285,6 +285,12 @@ async def bike_check_doubts_a_quick_resume(b):
     await p.ride(2, power=225); await p.p.click('#pause'); await p.wait(); await p.ride(115); c = await p.js("JSON.parse(localStorage.getItem('dfaride.bikecheck'))")
     assert [x['state'] for x in c['res'] if x['name'] == 'Lost signal waits for Resume'] == ['open'] and 'not complete' in await p.text('tell') and await p.p.is_checked('#chk'), (c, await p.text('tell')); return p
 @test
+async def bike_check_asks_again_after_control_was_lost(b):
+    p = await Page().open(b); await control(p); await p.ride(135); await p.ride(10, cad=0); await p.ride(37); await p.p.click('#pause'); await p.wait(); await p.ride(8); await light(p)
+    await p.js("(async () => { const c = await (await (await __dev.t.gatt.connect()).getPrimaryService('')).getCharacteristic('00002ada-0000-1000-8000-00805f9b34fb'); c.oncharacteristicvaluechanged({ target: { value: new DataView(new Uint8Array([255]).buffer) } }); })()")
+    await p.ride(9); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(50); r = [x.split(' ', 1)[1] for d in await p.js("Object.keys(localStorage).filter(k => k.includes('rows.')).sort((a, b) => a.split('.').pop() - b.split('.').pop()).flatMap(k => JSON.parse(localStorage[k])).map(d => d[27])") for x in (d or '').split(' | ') if x]
+    i = r.index('trainer took back control'); assert 'you: the bike got light' in r[:i] and 'you: the bike got light' in r[i:], r[-40:]; return p
+@test
 async def bike_check_needs_the_riders_word(b):
     for answer, state in ((None, 'open'), (False, 'bad')):
         p = await Page().open(b); await control(p); await whole_check(p, answer); c = await p.js("JSON.parse(localStorage.getItem('dfaride.bikecheck'))"); assert [x['state'] for x in c['res'] if x['name'] == 'Lets go on Pause'] == [state], c
