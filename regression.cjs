@@ -3,7 +3,7 @@
 let seed = 12345; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const fs = require('fs'), path = require('path'), file = process.argv[2] || [path.join(__dirname, 'index.html'), path.join(__dirname, '../index.html')].find(fs.existsSync);
 const src = fs.readFileSync(file, 'utf8').match(/CORE-START[^\n]*\n([\s\S]*?)\/\*CORE-END/)[1];
-const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom}')();
+const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone}')();
 let bad = 0; const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${got === undefined ? '' : ` (${got})`}`); };
 const S = { target: 1, floor: .75, start: 145, min: 90, max: 190, hrcap: 140, hrhard: 170, abs: 250, mode: 'full' };
 // controller: never up without every signal
@@ -70,4 +70,11 @@ for (const at of [120, 135, 150]) { const o = ride(at); check(`tracking, DFA 1.0
 check('graph: 1.6, 1.8 and 1.9 at different heights, 2.1 at the top', Math.abs(M.dfaY(1.6, 0, 160) - 40) < 1e-9 && M.dfaY(1.8, 0, 160) > M.dfaY(1.9, 0, 160) && M.dfaY(2.1, 0, 160) === 0, M.dfaY(1.6, 0, 160));
 { const p = l => JSON.stringify(M.profileFrom(l)); check('Intervals.icu: indoor FTP first, outdoor as a fallback', p([{ types: ['Run'], ftp: 300 }, { types: ['Ride'], ftp: 250, indoor_ftp: 240, lthr: 160, max_hr: 180 }]) === '{"ftp":240,"indoor":true,"lthr":160,"max":180}' && M.profileFrom([{ types: ['Ride'], ftp: 250 }]).ftp === 250); check('Intervals.icu: nothing usable gives nothing', p([]) === p(null) && p({ error: 1 }) === p([]) && M.profileFrom([{ types: ['Ride'], ftp: 5000, lthr: 'x' }]).ftp === null); }
 { const c = new M.Controller({ ...S }); c.tick({ t: 0, dfa: { alpha: 1, artifacts: 0 }, hr: 120 }); const a = c.text; c.reset(1); c.tick({ t: 1, dfa: null, hr: 120 }); check('text: smoothing and collecting are told apart', /Smoothing/.test(a) && /two minutes/.test(c.text), a); }
+// CORE body temperature. The first line is the example in CORE's own notes: 38.65 °C core, 35.2 °C skin, poor quality, no heart rate, strain 3.9
+{ const p = (...b) => M.parseCore(new DataView(new Uint8Array(b).buffer)), j = JSON.stringify, le = v => [v & 255, v >> 8 & 255], full = [...le(3865), ...le(3420), 47, 0];
+  check("CORE: the maker's example", j(p(0x37, ...le(3865), ...le(3420), 47, 0, 0x11, 0, 0x27)) === '{"core":38.65,"skin":34.2,"quality":"poor","hrIn":false,"strain":3.9}', j(p(0x37, ...full, 0x11, 0, 0x27)));
+  check('CORE: no reading yet gives nothing, not 327 degrees', j(p(0x37, 0xff, 0x7f, ...full.slice(2), 0x20, 0, 5)) === '{"core":null,"skin":34.2,"quality":"invalid","hrIn":true,"strain":null}');
+  check('CORE: Fahrenheit becomes Celsius', Math.abs(p(0x08, ...le(10040)).core - 38) < .001); check('CORE: strain 0.0 counts, 255 does not', p(0x20, ...le(3700), 0).strain === 0 && p(0x20, ...le(3700), 255).strain === null);
+  check('CORE: unused fields left out or sent anyway', p(0x24, ...le(3800), 0x23, 31).strain === 3.1 && p(0x24, ...le(3800), 9, 9, 9, 9, 0x23, 0, 31).strain === 3.1 && p(0x24, ...le(3800), 0x23, 31).quality === 'good'); check('CORE: broken or absurd data', p(0) === null && p(0, ...le(2000)).core === null && p(0x37, ...le(3800), 1).skin === null);
+  check('CORE: heat zones', [0, .9, 1, 2.9, 3, 6.9, 7, 12].map(v => M.heatZone(v)[1].slice(-1)).join('') === '11223344'); }
 console.log(bad ? `${bad} FAILED` : 'All passed'); process.exitCode = bad ? 1 : 0;
