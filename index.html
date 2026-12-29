@@ -608,6 +608,7 @@ class Coach {
     if (t < C.first) { this.text = `Above your goal. Speeding up can wait ${left(C.first - t)}.`; return null; }
     if (mean(good.map(v => v[1])) > UP_ARTIFACTS) { this.text = 'Above your goal, but too many bad beats to speed up.'; return null; }
     const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) { this.text = 'Above your goal, but heart rate is close to your limit.'; return null; }
+    if (x.stale || x.hr > x.limit - 5) { this.text = x.stale ? 'Above your goal, but heart rate is not fresh.' : 'Above your goal, but heart rate is close to your limit.'; return null; }   // averages hide what happens this second
     if (hr - mean(minute.slice(0, 20)) > 3) { this.text = 'Above your goal, but heart rate is still rising.'; return null; }
     return tell(C.small, said, 'DFA above your goal.');
   }
@@ -1040,7 +1041,7 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const a = R.coach.tick({ t: R.el, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: Math.round(s.hard ? R.s.runHard : fadedLimit(R.s.runHr, R.s.runHard, R.hardEnd == null ? null : R.el - R.hardEnd)), plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = Math.round(s.hard ? R.s.runHard : fadedLimit(R.s.runHr, R.s.runHard, R.hardEnd == null ? null : R.el - R.hardEnd)); R.upLimit = top; takeBack(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!run && (s.dfa || watch) && R.c.med != null && R.c.med < R.c.floor && R.el >= 300 && R.el - R.lowAt >= 180) { R.lowAt = R.el; SOUND.alarm(); }
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
   if (!watch) {
@@ -1160,18 +1161,24 @@ function draw() {
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
   box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
-  if (up) SOUND.up(); else SOUND.down();
-  speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`);
+  if (up) SOUND.up(); else SOUND.down(); R.up = up;
+  speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
+}
+/* "Speed up" stands only as long as heart rate is there and under the limit. It is looked at again before it is spoken, and every second */
+const upHolds = () => { const hr = fresh(live.hr, live.hAt); return hr != null && hr < R.upLimit; };
+function takeBack() {
+  if (!R.up || upHolds()) return; const gone = fresh(live.hr, live.hAt) == null; untell(); try { speechSynthesis.cancel(); } catch {}
+  note(`Speed up taken back: ${gone ? 'no heart rate' : 'heart rate is at your limit'}`); SOUND.low();
 }
 /* What to set the belt to when a step begins */
 function tellStep() {
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
-  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`;
+  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = false;
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
   speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`);
 }
-const speak = text => { if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 1100); } catch {} };
-const untell = () => { clearTimeout(tellRunner.timer); $('tell').hidden = true; };
+const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
+const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); $('tell').hidden = true; };
 $('tell').onclick = () => { tapped(); untell(); };
 /* A run uses the same screen with other tiles: pace from the speed typed in, and the foot pod */
 function drawRun(hr) {
