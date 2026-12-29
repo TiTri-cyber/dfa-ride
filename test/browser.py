@@ -178,6 +178,23 @@ async def heart_rate_lost_during_a_stop_pauses(b):
         if auto: await p.c.close()
     return p
 @test
+async def no_watts_until_release_is_confirmed(b):
+    """Found by the reviewer: a bike that refuses flat-road mode was never noticed with auto-pause on, and pedaling again sent watts"""
+    ergs = "__cmds.filter(c => c[0] === 5).length"
+    for auto in (True, False):
+        for how in ('reject', 'silent'):
+            who = f'auto-pause {auto}, {how}'
+            p = await Page().open(b); await p.option('oAuto', auto); await p.start(STEADY); await p.ride(60); await p.js('h => { __flat = h }', how); await p.ride(4, cad=0); n = await p.js(ergs)
+            await p.ride(8); assert await p.js(ergs) == n, f'{who}: watts sent before flat-road mode was confirmed'; assert not await paused(p); assert 'not confirmed' in await p.text('warn'), await p.text('warn')
+            await p.ride(5, cad=0); await p.ride(13); assert await paused(p) and 'stopped confirming' in await p.text('why'), f'{who}: no pause after 20 s'; await p.ride(15); assert await paused(p) and await p.js(ergs) == n, f'{who}: went on by itself'
+            await p.wait(9000); await p.p.click('#pause'); await p.wait(6000); await p.ride(6); assert await p.js(ergs) == n, f'{who}: Resume gave watts although release is not confirmed'
+            await p.js("() => { __flat = '' }"); await p.wait(9000)
+            if await paused(p): await p.p.click('#pause'); await p.wait(3000)
+            await p.ride(25); assert not await paused(p) and await p.js(ergs) > n, f'{who}: does not recover once the bike confirms'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.ride(6, cad=0); await p.js("() => { __flat = 'reject' }"); await p.ride(35, cad=0); assert not await paused(p), 'an already confirmed release counts as confirmed'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js("() => { __flat = 'reject' }"); await p.ride(35, cad=0); assert await paused(p), 'standing still hid it'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js("() => { __flat = 'late' }"); await p.ride(4, cad=0); n = await p.js(ergs); await p.ride(1); assert await p.js(ergs) == n; await p.ride(12); assert await p.js(ergs) > n and not await paused(p); return p
+@test
 async def auto_pause_off_safety_pauses_stay(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0)
     await p.js('window.__away = true; __dev.t.gatt.disconnect()'); await p.ride(3, cad=0); assert await paused(p); e = await p.text('nE'); await p.js('window.__away = false'); await p.wait(9000); await p.ride(10); assert await paused(p) and await p.text('nE') == e, 'went on by itself after losing the trainer'; assert 'The trainer is back' in await p.text('why'), await p.text('why')
