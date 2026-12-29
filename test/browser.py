@@ -46,7 +46,9 @@ class Page:
         await self.option('oHold', False); await self.p.select_option('#mode', mode)
         for k, v in fields.items(): await self.p.fill('#' + k, str(v))
         if steps: await self.load(('Test', steps)); await self.p.click('#rides button')
-        await self.connect(trainer); await self.p.click('#go'); await self.wait(); assert await self.seen('ride'), await self.text('msg')
+        await self.connect(trainer); await self.p.click('#go'); await self.wait()
+        if await self.seen('erase'): await self.p.click('#eraseGo'); await self.wait()
+        assert await self.seen('ride'), await self.text('msg')
     async def ride(self, secs, **o):
         for _ in range(secs): await self.js('o => __sec(o)', o); await self.wait(1000)
     async def asked(self): return await self.js('__asked()')
@@ -193,7 +195,7 @@ async def no_watts_until_release_is_confirmed(b):
             await p.ride(25); assert not await paused(p) and await p.js(ergs) > n, f'{who}: does not recover once the bike confirms'; await p.c.close()
     p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.ride(6, cad=0); await p.js("() => { __flat = 'reject' }"); await p.ride(35, cad=0); assert not await paused(p), 'an already confirmed release counts as confirmed'; await p.c.close()
     p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js("() => { __flat = 'reject' }"); await p.ride(35, cad=0); assert await paused(p), 'standing still hid it'; await p.c.close()
-    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js("() => { __flat = 'late' }"); await p.ride(4, cad=0); n = await p.js(ergs); await p.ride(1); assert await p.js(ergs) == n; await p.ride(12); assert await p.js(ergs) > n and not await paused(p); return p
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); acks = "__acks.filter(a => a[0] === 17).length"; await p.js("() => { __flat = 'late' }"); old = await p.js(acks); await p.ride(4, cad=0); n = await p.js(ergs); await p.ride(1); assert await p.js(ergs) == n or await p.js(acks) > old, 'watts before the late confirmation'; await p.ride(12); assert await p.js(ergs) > n and not await paused(p); return p
 @test
 async def auto_pause_off_safety_pauses_stay(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0)
@@ -272,11 +274,28 @@ async def start_asks_before_erasing(b):
     await p.p.click('#go'); await p.wait(); assert await p.seen('erase') and not await p.seen('ride') and await kept(p) == n; await p.shot('erase'); await p.p.click('#eraseNo'); assert not await p.seen('erase') and await kept(p) == n
     await p.p.click('#go')
     async with p.p.expect_download() as d: await p.p.click('#eraseSave')
-    assert len(open(await (await d.value).path()).read().splitlines()) == n + 1; await p.wait(); assert await p.seen('ride'); await p.ride(80); await p.end(); await p.rows(); await p.p.click('#again'); await p.p.click('#go'); await p.wait(); assert await p.seen('ride') and not await p.seen('erase'), 'asks although the data was saved'; return p
+    assert len(open(await (await d.value).path()).read().splitlines()) == n + 1; await p.wait(); assert not await p.seen('ride') and await kept(p) == n and 'in your downloads' in await p.text('eraseText'), 'erased on the word of a download'; await p.shot('erase2')
+    await p.p.click('#eraseGo'); await p.wait(); assert await p.seen('ride'); await p.ride(20); await p.end(); await p.rows(); await p.p.click('#again'); await p.p.click('#go'); await p.wait(); assert await p.seen('erase') and not await p.seen('ride'), 'a short ride was erased without asking'; await p.p.click('#eraseGo'); await p.wait(); assert await p.seen('ride'); return p
 @test
 async def demo_and_one_tap_never_erase(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(80); await p.end(); n = await kept(p); await p.p.click('#again'); await p.p.click('#demo'); await p.wait(15000); assert await p.seen('ride'); await p.end(); assert await kept(p) == n, 'the demo touched the kept ride'; await p.p.click('#again')
     await p.p.click('#discardBtn'); assert await kept(p) == n; await p.wait(5000); await p.p.click('#discardBtn'); assert await kept(p) == n; await p.p.click('#discardBtn'); assert await kept(p) == 0 and not await p.seen('resume'); return p
+FULL = """k => { const set = Storage.prototype.setItem; window.__full = k; Storage.prototype.setItem = function (n, v) { if (window.__full && n.startsWith('dfaride.' + window.__full)) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, n, v); }; }"""
+SAVED = "(() => { const k = JSON.parse(localStorage.getItem('dfaride.ride8')); return k.el; })()"
+@test
+async def full_storage_is_never_hidden(b):
+    """Found by the reviewer: when the rows could not be written, the saved ride still claimed the full time"""
+    for part in ('rows', 'ride8'):
+        p = await Page().open(b); await p.start(STEADY); await p.ride(62); assert not await p.seen('disk'); await p.js(FULL, part); n = await p.asked(); await p.ride(35); el, rows = await p.js(SAVED), await kept(p); assert abs(el - rows) <= 1 and 58 <= el <= 62, f'{part}: says {el} s but holds {rows} rows'
+        assert 'Not saving' in await p.text('disk') and not await paused(p) and await p.text('warn') == '', await p.text('disk'); assert await p.asked() != 'flat'; await p.shot('disk')
+        await p.js("() => { window.__full = '' }"); await p.ride(12); assert not await p.seen('disk') and await kept(p) >= 100, 'did not catch up'; await p.js(FULL, part); await p.ride(23); await reopen(p); el, rows = await p.js(SAVED), await kept(p); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#pause'); await p.wait(); await p.ride(20); await p.end()
+        r = await p.rows(); t = [int(x['second']) for x in r]; assert t == list(range(len(t))) and len(t) >= rows + 19, (part, len(t), rows, t[:2], t[-2:]); await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js(FULL, 'rows'); await p.ride(20); await p.end(); assert 'could not keep' in await p.text('keptNote'), await p.text('keptNote'); return p
+@test
+async def damaged_save_says_so(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(85); await reopen(p); await p.js("localStorage.setItem('dfaride.rows.3', '[[1,')"); await reopen(p); assert 'could be read' in await p.text('keptText') and not await p.seen('resumeBtn'), await p.text('keptText')
+    async with p.p.expect_download() as d: await p.p.click('#keptCsv')
+    assert 25 <= len(open(await (await d.value).path()).read().splitlines()) <= 32; return p
 @test
 async def back_does_nothing_during_a_ride(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(30); n = secs(await p.text('nE'))
@@ -305,7 +324,7 @@ async def run_uses_stryd_and_never_commands(b):
     await p.p.click('#pause'); await p.wait(); n = await p.text('nE'); await run(p, 5); assert await paused(p) and n == await p.text('nE'); await p.p.click('#pause'); await p.wait(); await run(p, 5); assert not await paused(p)
     assert await p.js('__cmds.length') == 0, 'the trainer got commands during a run'; await p.end(); assert '5.4 mph on average' in await p.text('sum') and 'Run finished' in await p.text('doneTitle')
     r = await p.rows(); x = r[50]; assert x['power_w'] == '213' and x['cadence'] == '168' and x['pod_cadence_raw'] == '84' and abs(float(x['pod_speed_mph']) - 5.4) < .02 and x['written_w'] == '', x; assert r[3]['power_w'] == '213', 'took the power of the trainer'
-    await p.p.click('#again'); await p.p.select_option('#mode', 'full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.p.click('#eraseGo') if await p.seen('erase') else None; await p.ride(20); assert 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
+    await p.p.click('#again'); await p.p.select_option('#mode', 'full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.ride(20); assert 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
 @test
 async def run_without_stryd_says_speed_up(b):
     p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 590, w=0); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'advice in the first ten minutes'
@@ -366,6 +385,12 @@ async def core_is_shown_and_recorded(b):
     await ride_with_core(p, 2, [0x37, 0xff, 0x7f, 0, 0, 0, 0, 0x10, 0, 0xff]); t = await p.text('heat'); assert '327' not in t and '--' in t and 'invalid' in t, t
     await ride_with_core(p, 3); await p.ride(12); assert 'waiting' in await p.text('heat'), 'an old reading stays on the screen'
     await p.end(); assert 'peaked at 38.' in await p.text('sum') and '3.9' in await p.text('sum'), await p.text('sum'); r = await p.rows(); assert r[20]['core_c'] == '38.65' and r[20]['heat_strain'] == '3.9' and r[20]['core_quality'] == 'good' and r[20]['core_gets_hr'] == '1' and r[-1]['core_c'] == '', r[20]; assert len({len(x) for x in r}) == 1; return p
+@test
+async def core_invalid_numbers_are_not_trusted(b):
+    """Found by the reviewer: 42 degrees marked invalid counted in the summary and gave a heat zone"""
+    p = await Page().open(b); await p.p.click('#cBtn'); await p.wait(); await p.p.click('#opts summary'); await p.p.select_option('#oUnit', 'C'); await p.start(STEADY); good = [0x37, *(3700).to_bytes(2, 'little'), *(3400).to_bytes(2, 'little'), 0, 0, 0x23, 120, 20]; await ride_with_core(p, 35, good)
+    await ride_with_core(p, 25, list(bytes.fromhex('3768103c0f0000207896'))); t = await p.text('heat'); assert '42' not in t and '15' not in t and 'Zone' not in t and 'invalid' in t, t; await p.end(); t = await p.text('sum'); assert 'averaged 37.0' in t and 'peaked at 37.0' in t and 'Heat strain peaked at 2.0' in t and any(f'{n}% of the ride' in t for n in range(55, 62)), t
+    r = await p.rows(); assert any(x['core_c'] == '42' and x['core_quality'] == 'invalid' for x in r), 'the raw numbers are gone from the CSV'; return p
 @test
 async def core_never_changes_the_power(b):
     """The same pretend ride without CORE, with a very hot reading, and with CORE lost halfway"""
