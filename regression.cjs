@@ -3,7 +3,7 @@
 let seed = 12345; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const fs = require('fs'), path = require('path'), file = process.argv[2] || [path.join(__dirname, 'index.html'), path.join(__dirname, '../index.html')].find(fs.existsSync);
 const src = fs.readFileSync(file, 'utf8').match(/CORE-START[^\n]*\n([\s\S]*?)\/\*CORE-END/)[1];
-const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach,runStepsFrom,beltFor,SENS}')();
+const M = new Function(src + ';return{drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach,runStepsFrom,beltFor,SENS,heartLimits}')();
 let bad = 0; const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${got === undefined ? '' : ` (${got})`}`); };
 const S = { target: 1, floor: .75, start: 145, min: 90, max: 190, hrcap: 140, hrhard: 170, abs: 250, mode: 'full' };
 // controller: never up without every signal
@@ -105,4 +105,8 @@ check('graph: 1.6, 1.8 and 1.9 at different heights, 2.1 at the top', Math.abs(M
   check('sensitivity: the DFA floor acts the same at every level', new Set([0, 1, 2, 3, 4].map(s => JSON.stringify(go(s, .6)))).size === 1); check('sensitivity: no level goes up on bad signals', [0, 1, 2, 3, 4].every(s => [{ hr: null }, { cadence: 40 }, { ok: false }, { heavy: true }, { hr: 198 }, { dfa: { alpha: 1.3, artifacts: .02 } }].every(m => !go(s, 1.3, 2000, m).some(x => x[1] > 0))));
   const run = (sens, x) => { const c = new M.Coach(); c.sens = sens; let o = []; for (let t = 0; t < 3000; t++) { const a = c.tick({ t, alpha: 1.3, artifacts: 0, med: 1.3, hr: 130, mph: null, target: 1, floor: .75, limit: 150, ...x }); if (a) o.push([t, a.by]); } return JSON.stringify(o); };
   check('sensitivity: in a run too, but not for floor and heart rate', JSON.parse(run(0)).length < JSON.parse(run(4)).length && run(0, { med: .6, alpha: .6 }) === run(2, { med: .6, alpha: .6 }) && run(0, { hr: 160 }) === run(4, { hr: 160 }), [run(0, { med: .6, alpha: .6 }).length, run(4, { med: .6, alpha: .6 }).length].join()); }
+// Suggested heart rate limits
+{ const L = [{ types: ['Ride'], lthr: 160, max_hr: 185 }, { types: ['Run', 'VirtualRun'], lthr: 170, max_hr: 197, hr_zones: [138, 152, 162, 170, 173, 179, 197] }], j = JSON.stringify;
+  check('limits: running has its own, from zone 2', j(M.heartLimits(L, true)) === '{"lthr":170,"max":197,"easy":152,"hard":179,"own":true}', j(M.heartLimits(L, true))); check('limits: cycling without zones', j(M.heartLimits(L, false)) === '{"lthr":160,"max":185,"easy":144,"hard":168,"own":false}', j(M.heartLimits(L, false)));
+  check('limits: always under the maximum', M.heartLimits([{ types: ['Run'], lthr: 170, max_hr: 176 }], true).hard === 173); check('limits: odd zones are ignored', M.heartLimits([{ types: ['Run'], lthr: 170, hr_zones: [100, 168] }], true).easy === 153); check('limits: no threshold, no suggestion', M.heartLimits([{ types: ['Run'], max_hr: 190 }], true) === null && M.heartLimits([], true) === null && M.heartLimits({}, false) === null); }
 console.log(bad ? `${bad} FAILED` : 'All passed'); process.exitCode = bad ? 1 : 0;

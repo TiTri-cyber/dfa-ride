@@ -120,7 +120,7 @@ async def limit_message_only_when_the_app_controls(b):
 async def numbers_from_intervals_icu(b):
     p = await Page().open(b); p.settings = [{'types': ['Run'], 'ftp': 300, 'lthr': 170}, {'types': ['Ride', 'VirtualRide'], 'ftp': 250, 'indoor_ftp': 236, 'lthr': 160, 'max_hr': 168}]
     limits = [await p.p.input_value('#' + i) for i in ('hrcap', 'hrhard')]; await p.load(('Easy', [STEP(1200, 50)])); await p.p.wait_for_function("document.querySelector('#profile').textContent")
-    assert await p.p.input_value('#oFtp') == '236', await p.p.input_value('#oFtp'); t = await p.text('profile'); assert '236' in t and '160' in t and '168' in t, t
+    assert await p.p.input_value('#oFtp') == '236', await p.p.input_value('#oFtp'); t = await p.text('profile') + await p.text('hrTipText'); assert '236' in t and '160' in t and '168' in t, t
     assert limits == [await p.p.input_value('#' + i) for i in ('hrcap', 'hrhard')], 'a heart rate limit was changed'; assert 'never act' in await p.text('limitNote'); await p.p.fill('#hrhard', '160'); assert not await p.text('limitNote')
     await p.p.click('#rides button'); assert await p.p.input_value('#oFtp') == '236', 'the workout overwrote the indoor FTP'; await p.shot('setup'); return p
 @test
@@ -254,6 +254,13 @@ async def sensitivity_changes_during_a_ride(b):
 async def sensitivity_only_where_it_matters(b):
     p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(10, strapOnly=True); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName') and '⇄' not in await p.text('dName'); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert 'DFA goal' in await p.text('dName'); await p.p.click('#dMid'); await p.p.click('#dDown'); assert await p.text('dVal') == 'Calm' and 'sensitivity' in await p.text('dName'); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName'); return p
+
+@test
+async def heart_rate_limits_are_suggested(b):
+    p = await Page().open(b); p.settings = [{'types': ['Ride'], 'ftp': 250, 'lthr': 160, 'max_hr': 185}, {'types': ['Run'], 'lthr': 166, 'max_hr': 190, 'hr_zones': [134, 149, 158, 166, 169, 174, 190]}]; get = lambda *i: asyncio.gather(*[p.p.input_value('#' + x) for x in i])
+    assert not await p.seen('hrTip'); await p.load(('Easy', [STEP(1200, 50)])); await p.p.wait_for_function("!document.querySelector('#hrTip').hidden"); t = await p.text('hrTipText'); assert 'cycling' in t and '144' in t and '168' in t, t; assert await get('hrcap', 'hrhard') == ['140', '170'], 'changed without asking'
+    await p.p.click('#hrUse'); assert await get('hrcap', 'hrhard') == ['144', '168'] and not await p.seen('hrUse') and 'your limits now' in await p.text('hrTipText'); await p.p.select_option('#mode', 'run'); t = await p.text('hrTipText'); assert 'running' in t and '149' in t and '174' in t and 'zone 2' in t, t; assert await get('runHr', 'runHard') == ['150', '175']; await p.shot('limits')
+    await p.p.click('#hrUse'); assert await get('runHr', 'runHard', 'hrcap', 'hrhard') == ['149', '174', '144', '168']; await p.p.fill('#runHr', '145'); assert await p.seen('hrUse'); await start_run(p, pod=False, runHr=None); assert await p.js("JSON.parse(localStorage.getItem('dfaride.settings4')).runHard") == 174; return p
 
 # ---- never lose a ride by accident ----
 async def reopen(p): await p.p.goto('https://app.test/')

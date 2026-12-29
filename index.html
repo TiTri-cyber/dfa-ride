@@ -123,6 +123,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <label class="bikeOnly">Heart rate limit, hard steps<input type="number" id="hrhard" step="1" min="90" max="220"></label>
 </div>
 <p class="soft bikeOnly">The easy limit covers warm-ups, DFA steps and everything until the first hard interval. A step is hard above 85% of FTP.</p>
+<div id="hrTip" hidden><p class="soft" id="hrTipText" role="status"></p><button id="hrUse"></button></div>
 <p class="soft bikeOnly" id="limitNote" role="status" style="color:#ffd27a"></p>
 
 <div class="runOnly"><h2>Run</h2>
@@ -516,6 +517,14 @@ function profileFrom(list) {
   const ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null, indoor = ok(s.indoor_ftp, 80, 500);
   return { ftp: indoor ?? ok(s.ftp, 80, 500), indoor: indoor != null, lthr: ok(s.lthr, 90, 220), max: ok(s.max_hr, 100, 230) };
 }
+/* Suggested heart rate limits from the rider's threshold, which differs between running and cycling. easy: the top of his own zone 2 if
+   that is a sensible number, or else 90% of threshold. hard: 105% of threshold, and always under the maximum. Both follow the 80/20 zones */
+function heartLimits(list, run) {
+  const of = t => (Array.isArray(list) ? list : []).find(x => x.types?.includes(t)), s = (run ? of('Run') || of('VirtualRun') : of('Ride') || of('VirtualRide')) || {}, ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null;
+  const lthr = ok(s.lthr, 100, 210), max = ok(s.max_hr, 110, 230); if (!lthr) return null;
+  const z2 = ok(s.hr_zones?.[1], lthr * .8, lthr * .95), easy = z2 ?? Math.round(lthr * .9), hard = Math.min(Math.round(lthr * 1.05), max && max > lthr ? max - 3 : 999);
+  return { lthr, max, easy, hard, own: z2 != null };
+}
 const planned = (s, t) => s.ramp ? Math.round(s.lo + (s.hi - s.lo) * Math.min(1, t / s.dur)) : Math.round((s.lo + s.hi) / 2);
 
 /* Power zones by share of FTP: [upper limit, name, colour] */
@@ -655,7 +664,7 @@ if (store.get('key')) { $('key').value = store.get('key'); $('remember').checked
 const HELP = { monitor: 'Use this next to TrainerDay to compare DFA with your watch. Connect only the strap here.', lower: 'Follows the plan and cuts power when DFA or heart rate says so. After a cut it asks before going back up.', full: 'Raises the power in small steps too. Use it after the other two have gone well.', run: 'Keep the phone where you can see or hear it. It shows speed, power and cadence from Stryd, and works without Stryd too.' };
 let ridesFor = false; const runMode = () => $('mode').value === 'run';   // ridesFor: is the list on the screen one of runs?
 const showMode = () => { const run = $('mode').value === 'run'; $('modeHelp').textContent = HELP[$('mode').value]; document.body.classList.toggle('running', run); $('go').textContent = run ? 'Start run' : 'Start ride'; };
-const modeChanged = () => { showMode(); if (!!plan?.run !== runMode() || $('rides').children.length && ridesFor !== runMode()) { plan = null; $('rides').replaceChildren(); showPlan(); say(); } else if (runMode()) say(); else if (plan) say(planNotes()); };
+const modeChanged = () => { showMode(); heartTip(); if (!!plan?.run !== runMode() || $('rides').children.length && ridesFor !== runMode()) { plan = null; $('rides').replaceChildren(); showPlan(); say(); } else if (runMode()) say(); else if (plan) say(planNotes()); };
 $('mode').value = 'monitor';   // every session starts here on purpose, whatever was used last
  $('mode').onchange = modeChanged; showMode();
 const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, voice: true, sens: 2, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
@@ -863,18 +872,26 @@ function planNotes() {
 let profile = null;
 const getIcu = (key, path) => fetch(`https://intervals.icu/api/v1/athlete/0/${path}`, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key) } });
 async function loadProfile(key) {
-  try { const r = await getIcu(key, 'sport-settings'); if (!r.ok || (R && !R.over)) return; profile = profileFrom(await r.json()); } catch { return; }
-  if (R && !R.over) return; const { ftp, indoor, lthr, max } = profile, bits = [];
+  try { const r = await getIcu(key, 'sport-settings'); if (!r.ok || (R && !R.over)) return; const list = await r.json(); profile = { ...profileFrom(list), bike: heartLimits(list, false), run: heartLimits(list, true) }; } catch { return; }
+  if (R && !R.over) return; const { ftp, indoor } = profile, bits = [];
   if (ftp) { $('oFtp').value = ftp; $('oFtp').onchange(); bits.push(`${indoor ? 'indoor ' : ''}FTP ${ftp} W, now used here`); }
-  if (lthr) bits.push(`threshold heart rate ${lthr}`); if (max) bits.push(`maximum heart rate ${max}`);
-  $('profile').textContent = bits.length ? `From Intervals.icu: ${bits.join(', ')}.${lthr || max ? ' Your heart rate limits are not changed.' : ''}` : ''; limitNote();
+  $('profile').textContent = bits.length ? `From Intervals.icu: ${bits.join(', ')}.` : ''; limitNote(); heartTip();
 }
 const limitNote = () => { const m = profile?.max, h = Number($('hrhard').value); $('limitNote').textContent = m && h >= m ? `Your heart rate limit for hard steps (${h}) is at or above your maximum of ${m} in Intervals.icu, so it would never act.` : ''; };
 $('hrhard').addEventListener('input', limitNote);
+/* Suggested, never filled in by itself: these limits protect the rider, so he decides */
+const heartFields = () => runMode() ? ['runHr', 'runHard'] : ['hrcap', 'hrhard'];
+function heartTip() {
+  const p = profile?.[runMode() ? 'run' : 'bike']; $('hrTip').hidden = !p; if (!p) return; const [a, b] = heartFields().map(f => Number($(f).value));
+  $('hrTipText').textContent = `Your ${runMode() ? 'running' : 'cycling'} numbers in Intervals.icu: threshold ${p.lthr}${p.max ? `, maximum ${p.max}` : ''}. Easy is up to about ${p.easy} (${p.own ? 'the top of your zone 2' : '90% of threshold'}), hard up to about ${p.hard} (${p.hard < Math.round(p.lthr * 1.05) ? 'just under your maximum' : '105% of threshold'}).${a === p.easy && b === p.hard ? ' These are your limits now.' : ''}`;
+  $('hrUse').textContent = `Use ${p.easy} and ${p.hard} as my limits`; $('hrUse').hidden = a === p.easy && b === p.hard;
+}
+$('hrUse').onclick = () => { const p = profile[runMode() ? 'run' : 'bike']; heartFields().forEach((f, i) => { $(f).value = i ? p.hard : p.easy; }); limitNote(); heartTip(); };
+for (const f of ['hrcap', 'hrhard', 'runHr', 'runHard']) $(f).addEventListener('input', heartTip);
 $('load').onclick = async () => {
   const key = $('key').value.trim(); if (!key) return say('Enter your Intervals.icu API key first.');
   store.set('key', $('remember').checked ? key : null); $('load').disabled = true; say();
-  plan = null; showPlan(); $('rides').replaceChildren(); const run = ridesFor = runMode(); if (!run) loadProfile(key);   // a ride picked from an older list may have been changed or deleted since
+  plan = null; showPlan(); $('rides').replaceChildren(); const run = ridesFor = runMode(); loadProfile(key);   // a ride picked from an older list may have been changed or deleted since
   try {
     const at = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; }, iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const r = await getIcu(key, `events?oldest=${iso(at(0))}&newest=${iso(at(6))}&category=WORKOUT&resolve=true`);
