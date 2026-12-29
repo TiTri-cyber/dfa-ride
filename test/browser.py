@@ -142,6 +142,18 @@ async def auto_pause_off_standing_still_never_earns_a_raise(b):
     """300 s of riding and 400 s of standing are not the ten minutes DFA needs before it may raise the power"""
     p = await Page().open(b); await p.option('oAuto', False); await p.option('oBreak', False); await p.js('window.__r = new Rider(320)'); await p.start(STEADY); await p.ride(300); w = await p.text('nT'); await p.ride(400, cad=0); await p.ride(270); assert await p.text('nT') == w, f'{w} -> {await p.text("nT")}'; await p.ride(300); assert int(await p.text('nT')) > int(w), 'never raised at all'; return p
 @test
+async def heart_rate_loss_counts_on_across_stops(b):
+    """Found by the reviewer: 110 s without heart rate while pedaling and then 110 s standing did not pause, and pedaling again started the count afresh"""
+    for auto in (False, True):
+        p = await Page().open(b); await p.option('oAuto', auto); await p.start(STEADY); await p.ride(60); await p.js('window.__nohr = true'); await p.ride(100); assert not await paused(p), 'paused too early'
+        low = await p.asked(); await p.ride(10, cad=0); assert not await paused(p); await p.ride(5)
+        if not await paused(p): z = await p.asked(); assert z == 'flat' or z <= low, f'{low} -> {z}'
+        await p.ride(20); assert await paused(p) and 'No heart rate' in await p.text('why'), f'auto-pause {auto}: no pause after 135 s without heart rate'
+        await p.p.click('#pause'); await p.wait(); await p.ride(20); assert not await paused(p), 'Resume does not give the strap another two minutes'
+        await p.js('window.__nohr = false'); await p.ride(5); await p.js('window.__nohr = true'); await p.ride(100); assert not await paused(p), 'the count did not restart when heart rate came back'
+        if not auto: await p.c.close()
+    p2 = p; p = await Page().open(b); await p2.c.close(); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.js('window.__nohr = true'); await p.ride(100); await p.ride(25, cad=0); assert await paused(p), 'no pause while standing'; return p
+@test
 async def auto_pause_off_safety_pauses_stay(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0)
     await p.js('window.__away = true; __dev.t.gatt.disconnect()'); await p.ride(3, cad=0); assert await paused(p); e = await p.text('nE'); await p.js('window.__away = false'); await p.wait(9000); await p.ride(10); assert await paused(p) and await p.text('nE') == e, 'went on by itself after losing the trainer'; assert 'The trainer is back' in await p.text('why'), await p.text('why')
@@ -160,7 +172,7 @@ async def raw_number_stays_through_a_step_change(b):
     p = await Page().open(b); await p.start([STEP(240, 50), STEP(900, 60)], mode='monitor', trainer=False); await p.ride(245, strapOnly=True); assert float(await p.text('a1')) > .4 and await p.text('ctl') == '--'; assert 'two minutes' not in await p.text('why'), await p.text('why'); await p.ride(45, strapOnly=True); assert float(await p.text('ctl')) > .4; return p
 @test
 async def ridden_and_to_go(b):
-    p = await Page().open(b); await p.start([STEP(120, 50), STEP(300, 60), STEP(60, 50)]); await p.ride(30); assert await p.text('eLab') == 'Ridden ⇄', await p.text('eLab'); r = secs(await p.text('nE')); await p.p.click('#eTile'); go = secs(await p.text('nE')); assert 'To go' in await p.text('eLab') and go == 480 - r, (go, r)
+    p = await Page().open(b); await p.start([STEP(120, 50), STEP(300, 60), STEP(60, 50)]); await p.ride(30); assert await p.text('eLab') == 'Ridden ⇄', await p.text('eLab'); r = secs(await p.text('nE')); await p.p.click('#eTile'); go = secs(await p.text('nE')); assert 'To go' in await p.text('eLab') and go in (480 - r, 479 - r), (go, r)   # a second can pass between the two
     await p.p.click('#skip'); assert secs(await p.text('nE')) == 360; await p.p.click('#back'); await p.p.click('#skip') if '1 of' in await p.text('stepName') else None; await p.p.click('#skip'); assert secs(await p.text('nE')) == 60; await p.ride(70); assert (await p.text('nE')).startswith('+'), await p.text('nE'); await p.p.click('#eTile'); assert 'Ridden' in await p.text('eLab'); await p.p.click('#eTile'); await p.p.goto('https://app.test/'); await p.start(STEADY, mode='monitor'); assert 'To go' in await p.text('eLab'), 'choice not remembered'; return p
 @test
 async def frozen_page_is_logged_in_watch_only(b):

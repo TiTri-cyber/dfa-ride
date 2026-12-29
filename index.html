@@ -838,12 +838,12 @@ function second() {
   if (!R.riding && pedal && !R.held) {
     const away = R.stopAt ? (Date.now() - R.stopAt) / 1000 : 0; R.stopAt = null;
     if (R.back) R.back.from = R.data.length; if (away > 30 && !watch && opt.brk) backFromBreak(away);
-    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.unsure = 0; R.noHr = 0; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); live.rr = []; live.sec = []; }
+    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.unsure = 0; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = R.noHr || 0; live.rr = []; live.sec = []; }
   if (R.riding && R.idle >= 3) { R.riding = false; R.heavy = 0; if (R.el) R.stopAt ??= Date.now() - 3000; withdraw(); }
   if (!R.riding) {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
-    R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) release(); if (clockRuns()) return standing(watch, pw, cad, hr); live.sec = []; return; }
-  R.wasStopped = false;
+    R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) release(); if (clockRuns()) return standing(watch, pw, cad, hr); if (hr != null) R.noHr = 0; live.sec = []; return; }
+  R.wasStopped = false; R.noHr = hr == null ? (R.noHr || 0) + 1 : 0;   // one count for riding and standing: only heart rate or Resume ends it
   if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; }
   const s = R.steps[R.i], want = goalWatts(); let w = null, sentW = null, g = {};
   if (!watch) {
@@ -894,7 +894,7 @@ function second() {
 function standing(watch, pw, cad, hr) {
   if (!watch) {
     R.unsure = confirmed() ? 0 : R.unsure + 1; if (R.unsure >= 20) return deaf();
-    R.noHr = hr == null ? R.noHr + 1 : 0; if (R.noHr >= GONE_PAUSE) return hold('No heart rate for two minutes. Check the strap, then tap Resume.');
+    R.noHr = hr == null ? (R.noHr || 0) + 1 : 0; if (R.noHr >= GONE_PAUSE) return hold('No heart rate for two minutes. Check the strap, then tap Resume.');
   }
   R.data.push([R.el, null, pw, cad, hr, null, null, 0, null, null, watch ? null : conf.watts, R.i + 1, null, Date.now(), 'Not pedaling. The clock keeps running.', live.sec.join(' '), watch ? null : written, 1]);
   advance();
@@ -1096,7 +1096,7 @@ $('pause').onclick = async () => {
     $('pause').disabled = true; await free(); sending = true; const ok = await takeControl(); sending = false; $('pause').disabled = false;
     if (!ok) { R.why = `The trainer did not hand over control. ${trainerError}`; return draw(); }
   }
-  R.held = false; R.idle = 0; R.linger = false; draw();
+  R.held = false; R.idle = 0; R.linger = false; R.noHr = 0; draw();
 }; skipper($('skip'), () => { if (R.i + 1 < R.steps.length) nextStep(); }); skipper($('back'), prevStep); skipper($('cool'), coolDown);
 
 /* ---- settings during the ride ---- */
