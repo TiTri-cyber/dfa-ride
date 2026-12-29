@@ -77,6 +77,9 @@ svg{display:block;width:100%;height:182px}
 #pause{background:var(--go);color:#101418}
 #log{font-size:15px;padding:0;margin:0;list-style:none}#log li{border-bottom:1px solid var(--line);padding:6px 0}
 #full{display:none}
+/* A run without steps has no line for the next one, so the settings button goes in the corner at the top */
+.run:not(.multi) #above{height:0;min-height:0;margin:6px 0 0}
+@media not all and (orientation:landscape) and (max-height:560px){.run:not(.multi) #editBtn{position:absolute;top:6px;right:8px;margin:0;color:#fff;opacity:.75}}
 /* Phone on its side: numbers on the left, workout on the right, every control in one row at the bottom */
 @media(orientation:landscape) and (max-height:560px){
 #editBtn{position:absolute;top:10px;left:calc((100% - 36px)/2.08 - 38px);margin:0;color:#fff;opacity:.75}
@@ -90,7 +93,7 @@ svg{display:block;width:100%;height:182px}
 #dial,#bar{flex:1 1 0;margin:0!important}#dial button,#bar button{min-height:46px;font-size:17px;padding:2px 6px}#dial #dMid{line-height:1.1}#dMid small{font-size:12px}#full{display:block;flex:0 0 46px!important;font-size:22px!important}.isfull #full{display:none}
 }
 [hidden]{display:none!important}
-body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(.multi) #above,.run:not(.multi) #back,.run:not(.multi) #skip,.run #cool{display:none!important}
+body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextUp,.run:not(.multi) #back,.run:not(.multi) #skip,.run #cool{display:none!important}
 #ride main{position:relative}#tell{position:absolute;z-index:3;top:0;left:0;right:0;min-height:168px;border-radius:0 0 18px 18px;padding:14px 18px;text-align:left;color:#fff;background:#a84f12;display:flex;flex-direction:column;justify-content:center;gap:6px}#tell.up{background:#237a55}#tell.step{background:#2c5fa8}#tell.todo b{font-size:28px;line-height:1.15}#tell[hidden]{display:none}#tell b{font-size:44px;line-height:1.05;font-weight:700;white-space:pre-line}.run.lite #tS{display:none}.run.lite #tH{grid-column:1/-1}#tell span{font-size:17px;font-weight:400}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -196,9 +199,9 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <div id="dock"><div id="ask" role="alertdialog" aria-labelledby="askText" hidden><p id="askText"></p><div class="row"><button id="askYes"></button><button id="askNo"></button></div></div><div class="row" id="dial"><button id="dDown" aria-label="Lower">▼</button><button id="dMid"><b id="dVal"></b><small id="dName"></small></button><button id="dUp" aria-label="Raise">▲</button></div>
 <div class="row" id="bar"><button id="back" class="hold">◀ Back</button><button id="pause">Pause</button><button id="skip" class="hold">Next ▶</button><button id="full" aria-label="Full screen">⛶</button></div></div>
 <div class="row" style="margin-top:8px"><button id="cool" class="hold">Go to cool-down</button><button id="stop">End ride</button></div>
-<div id="edit" hidden><h2>Change this ride</h2><p class="soft">The ride keeps going while you edit. Nothing changes until you tap Apply, except Ride options, which work right away.</p>
+<div id="edit" hidden><h2>Change this <span class="bikeOnly">ride</span><span class="runOnly">run</span></h2><p class="soft">The <span class="bikeOnly">ride</span><span class="runOnly">run</span> keeps going while you edit. Nothing changes until you tap Apply, except <span class="bikeOnly">Ride</span><span class="runOnly">Run</span> options, which work right away.</p>
 <label class="check" id="eUpRow"><input type="checkbox" id="eUp"> May raise the power by itself</label><div class="grid" id="eFields"></div>
-<h2>Steps</h2><p class="soft">Length in minutes. Ticked steps follow DFA.</p><ol class="steps" id="eSteps"></ol>
+<h2>Steps</h2><p class="soft">Length in minutes. Ticked steps follow DFA<span class="runOnly">: the app says when to change speed</span>.</p><ol class="steps" id="eSteps"></ol>
 <div id="optRide"></div>
 <p id="eErr" role="alert" style="color:#ffb4ab"></p>
 <div class="row"><button id="eApply" style="background:var(--go);color:#101418">Apply</button><button id="eCancel">Cancel</button></div></div>
@@ -1506,13 +1509,15 @@ $('pause').onclick = async () => {
 
 /* ---- settings during the ride ---- */
 const EDIT = [['target', 'DFA target'], ['floor', 'Never stay below'], ['watts', 'DFA power now (W)'], ['hrcap', 'Easy heart rate limit'], ['min', 'Lowest DFA power (W)'], ['max', 'Highest DFA power (W)'], ['abs', 'Power limit, every step (W)'], ['hrhard', 'Heart rate limit, hard steps']];
+/* A run has limits of its own, and no watts to set */
+const RUN_EDIT = [['target', 'DFA target'], ['floor', 'Never stay below'], ['runHr', 'Heart rate limit'], ['runHard', 'Heart rate limit, hard steps']], editList = () => R.s.run ? RUN_EDIT : EDIT;
 let shown = null;
 const editor = open => { $('edit').hidden = !open; $('editBtn').setAttribute('aria-expanded', open); $('eErr').textContent = ''; if (!open) shown = null; };
 function openEditor() {
   shown = { watts: String(R.c.watts), steps: R.steps.map(s => String(+(s.dur / 60).toFixed(2))) };
-  $('eFields').replaceChildren(...EDIT.map(([f, name]) => {
+  $('eFields').replaceChildren(...editList().map(([f, name]) => {
     const l = document.createElement('label'), n = document.createElement('input'), from = $(f === 'watts' ? 'start' : f);
-    n.type = 'number'; n.id = 'e_' + f; n.min = f === 'watts' ? EASIEST : from.min; n.max = from.max; n.step = from.step; n.value = R.c[f]; l.append(name, n); return l;
+    n.type = 'number'; n.id = 'e_' + f; n.min = f === 'watts' ? EASIEST : from.min; n.max = from.max; n.step = from.step; n.value = (R.s.run ? R.s : R.c)[f]; l.append(name, n); return l;
   }));
   $('eSteps').replaceChildren(...R.steps.map((s, i) => {
     const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'), m = document.createElement('input');
@@ -1523,27 +1528,29 @@ function openEditor() {
   $('eUpRow').hidden = watching(); $('eUp').checked = R.s.mode === 'full'; editor(true); $('edit').scrollIntoView({ block: 'start' });
 }
 function applyEditor() {
-  const v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
-  for (const [f, name] of EDIT) { const el = $('e_' + f), n = Number(el.value); if (el.value === '' || !(n >= Number(el.min) && n <= Number(el.max))) return bad(`${name} should be ${el.min} to ${el.max}.`, el); v[f] = n; }
+  const run = R.s.run, v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
+  for (const [f, name] of editList()) { const el = $('e_' + f), n = Number(el.value); if (el.value === '' || !(n >= Number(el.min) && n <= Number(el.max))) return bad(`${name} should be ${el.min} to ${el.max}.`, el); v[f] = n; }
   if (v.min >= v.max) return bad('The lowest power must be under the highest power.', $('e_min'));
   if (v.floor >= v.target) return bad('The "never stay below" number must be under the DFA target.', $('e_floor'));
   if (v.abs < v.max) return bad('The power limit for every step must be at least the highest DFA power.', $('e_abs'));
   if (v.hrhard < v.hrcap) return bad('The hard heart rate limit must be at least the easy one.', $('e_hrhard'));
-  const typed = $('e_watts').value !== shown.watts;
+  if (run && v.runHard < v.runHr) return bad('The hard heart rate limit must be at least the easy one.', $('e_runHard'));
+  const typed = !run && $('e_watts').value !== shown.watts;
   if (typed && (v.watts < EASIEST || v.watts > v.max)) return bad('The power now must be between 50 W and the highest DFA power.', $('e_watts'));
   const durs = R.steps.map((s, i) => $('eM' + i).value === shown.steps[i] ? s.dur : Math.round(Number($('eM' + i).value) * 60));
   for (let i = 0; i < durs.length; i++) {
     if (!(durs[i] >= 10 && durs[i] <= 24000)) return bad(`Step ${i + 1} needs a length in minutes.`, $('eM' + i));
-    if (i === R.i && durs[i] <= R.t && durs[i] !== R.steps[i].dur) return bad(`You have already ridden ${left(R.t)} of step ${i + 1}. Make it longer than that, or use Next.`, $('eM' + i));
+    if (i === R.i && durs[i] <= R.t && durs[i] !== R.steps[i].dur) return bad(`You have already ${run ? 'run' : 'ridden'} ${left(R.t)} of step ${i + 1}. Make it longer than that, or use Next.`, $('eM' + i));
   }
   const c = R.c, said = [], was = c.watts;
-  for (const [f, name] of EDIT) if (f !== 'watts') { if (c[f] !== v[f]) said.push(`${name.replace(' (W)', '')} ${v[f]}`); c[f] = R.s[f] = v[f]; }
+  for (const [f, name] of editList()) if (f !== 'watts') { if ((run ? R.s : c)[f] !== v[f]) said.push(`${name.replace(' (W)', '')} ${v[f]}`); R.s[f] = v[f]; if (f in c) c[f] = v[f]; }
   if (!watching()) { const m = $('eUp').checked ? 'full' : 'lower'; if (m !== c.mode) said.push(m === 'full' ? 'may raise the power' : 'only lowers the power'); c.mode = R.s.mode = m; }
-  c.watts = typed ? v.watts : Math.min(c.watts, c.max); if (c.watts !== was) { said.push(`power ${c.watts} W`); c.reset(R.rode); }
+  if (!run) c.watts = typed ? v.watts : Math.min(c.watts, c.max); if (c.watts !== was) { said.push(`power ${c.watts} W`); c.reset(R.rode); }
   R.steps.forEach((s, i) => {
     if (s.dur !== durs[i]) { s.dur = durs[i]; said.push(`step ${i + 1} is ${left(s.dur)}`); }
-    const d = $('eD' + i).checked; if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? 'follows DFA' : 'holds its planned power'}`); if (i === R.i) c.reset(R.rode); }
+    const d = $('eD' + i).checked; if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? 'follows DFA' : run ? 'follows the plan' : 'holds its planned power'}`); if (i === R.i) { c.reset(R.rode); if (run) R.coach.reset(R.el); } }
   });
+  if (run) { R.upLimit = runTop(); takeBack(); }   // a lower limit counts at once for what is on the screen
   if (said.length) note(`You: ${said.join(', ')}`);
   editor(false); draw(); chart(); scrollTo(0, 0);
 }

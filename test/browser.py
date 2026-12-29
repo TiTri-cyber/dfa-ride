@@ -533,7 +533,7 @@ async def pick_run(p, steps=RUN):
 async def run_workout_from_intervals(b):
     p = await Page().open(b); await pick_run(p); t = await p.text('rides'); assert 'Intervals' in t and 'Bike day' not in t and 'up to 7.8 mph' in t and '50 min can follow DFA' in t, t; await p.p.click('#rides button'); assert '5.6–6.5 mph' in await p.text('pSteps') and not await p.seen('runMin'), await p.text('pSteps'); await p.shot('run-plan')
     await start_run(p, runMin=None); await run(p, 3); t = (await p.text('tell')).replace('\n', ' '); assert '5.4 mph for 2:00' in t and 'Warm-up, step 1 of 6' in t, t; await p.wait(1500); assert 'Set the belt to 5.4' in (await p.js('__said'))[0], await p.js('__said')
-    assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and not await p.seen('editBtn')
+    assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and await p.seen('editBtn')
     await run(p, 122); t = (await p.text('tell')).replace('\n', ' '); assert '7.6 mph for 1:00' in t and 'Threshold' in t, t; await p.shot('tell-step'); assert 'Following the plan: 7.4–7.8 mph' in await p.text('why'), await p.text('why')
     assert 'Planned speed' in await p.p.text_content('#chart') and await p.js("[...document.querySelectorAll('#chart path[fill=\"#2c5fa8\"]')].map(x => x.getAttribute('opacity')).sort().join()") == '0.72,1', 'planned speeds are not on the graph, before and after now'; await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'Then DFA' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
     for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
@@ -556,6 +556,29 @@ async def run_in_watts_or_heart_rate_is_on_the_graph(b):
         assert await p.js('__cmds.length') == 0; await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert len(await p.js(bands())) >= 3, (name, 'gone after continuing the run')
         if name != 'heart': await p.c.close()
     return p
+@test
+async def options_during_a_run(b):
+    """The button is there with and without a workout, offers only what a run has, and what is applied counts"""
+    W = lambda secs, a, z, **k: {'duration': secs, '_power': {'start': a, 'end': z}, **k}
+    async def fill(**f):
+        for k, v in f.items(): await p.p.fill('#' + k, str(v))
+        await p.p.click('#eApply')
+    p = await Page().open(b); await pick_run(p, [W(120, 150, 210, warmup=True), W(1200, 230, 260), W(300, 150, 210, cooldown=True)]); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 30)
+    await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert not any(w in t.lower() for w in ('ride', 'power now', 'dfa power', '(w)', 'erg', 'trainer', 'pedal')), t; assert 'Change this run' in t and 'Run options' in t, t
+    assert await p.js("[...document.querySelectorAll('#eFields input')].map(x => x.id + '=' + x.value).join()") == 'e_target=1,e_floor=0.75,e_runHr=150,e_runHard=175'; await p.js("document.querySelector('#edit').scrollIntoView()"); 
+    if SHOTS: await p.p.screenshot(path=f'{SHOTS}/run-options.png')
+    await fill(e_runHr=180); assert 'at least the easy one' in await p.text('eErr'); await fill(e_runHr=150, e_floor=1.2); assert 'under the DFA target' in await p.text('eErr'); await fill(e_floor=.75, eM0=.3); assert 'already run' in await p.text('eErr'), await p.text('eErr')
+    await fill(eM0=1, e_target=.9); assert not await p.seen('edit') and await p.text('goalNow') == '0.90'; await run(p, 40); assert '2 of 3' in await p.text('stepName'), await p.text('stepName'); assert 'Following' not in await p.text('why')
+    await p.p.click('#editBtn'); await p.p.uncheck('#eD1'); await fill(); await run(p, 3); assert 'Following the plan: 230–260 W' in await p.text('why') and 'follows the plan' in await p.text('log'), await p.text('why'); await p.js("document.querySelector('#tell').hidden || document.querySelector('#tell').click()")
+    await p.p.click('#editBtn'); await fill(e_runHr=95); n = await p.until(120, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 95' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0
+    await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#editBtn'); assert [await p.p.input_value('#e_' + k) for k in ('runHr', 'target')] == ['95', '0.9'], 'forgotten after closing the app'; await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 5)
+    for name, w, h in (('landscape', 845, 390), ('portrait', 390, 733)): await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.shot('run-gear-' + name); await p.p.click('#editBtn'); assert await p.seen('edit'), name; await p.p.click('#eCancel'); await p.js('scrollTo(0, 0)')
+    await p.p.click('#editBtn'); await fill(eM0=20); await run(p, 1); assert secs(await p.text('nL')) < 1200, await p.text('nL'); assert await p.js('__cmds.length') == 0; return p
+@test
+async def options_during_a_ride_still_apply(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(20); await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert 'Change this ride' in t and 'Ride options' in t and 'this run' not in t, t; assert await p.js("document.querySelectorAll('#eFields input').length") == 8
+    await p.p.fill('#e_hrcap', '135'); await p.p.fill('#e_max', '150'); await p.p.click('#eApply'); assert not await p.seen('edit') and 'Easy heart rate limit 135' in await p.text('log') and 'Highest DFA power 150' in await p.text('log'), await p.text('log'); return p
 @test
 async def planned_speed_waits_for_heart_rate(b):
     """A faster planned step begins while heart rate is over its limit, gets there right after, or is missing. After a "slow down", the recovery comes as a ceiling, because the runner may be slower already"""
