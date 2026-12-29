@@ -73,7 +73,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:ta
 #opts select{display:block;width:100%;min-height:50px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:17px;color:var(--ink)}
 svg{display:block;width:100%;height:182px}
 #disk{margin-top:7px;padding:3px 12px;border-radius:12px;background:#5b3a00;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#heat{display:flex;justify-content:space-between;gap:10px;margin-top:7px;padding:3px 12px;border-radius:12px;background:var(--card);font-size:14px;line-height:20px;color:var(--soft);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}#heat b{color:var(--ink);font-size:16px;font-weight:600}#heat.weak b{opacity:.55}#heat em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px;margin-left:4px}
-#above{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 4px;min-height:26px;font-size:16px;color:var(--soft);white-space:nowrap}.lite #tC,.lite #tP,.lite .seg{display:none!important}#above b{color:var(--ink);font-weight:600}#nextUp{flex:1;overflow:hidden;text-overflow:ellipsis}#editBtn{flex:0 0 40px;min-height:40px;padding:8px;background:none;color:var(--soft);margin:-6px -8px -6px 0}#editBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#above em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px}svg text{fill:var(--soft);font-size:13px}
+#above{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 4px;min-height:26px;font-size:16px;color:var(--soft);white-space:nowrap}.lite #tC,.lite #tP,.lite .seg,.run #tC,.run #tS{display:none!important}#above b{color:var(--ink);font-weight:600}#nextUp{flex:1;overflow:hidden;text-overflow:ellipsis}#editBtn{flex:0 0 40px;min-height:40px;padding:8px;background:none;color:var(--soft);margin:-6px -8px -6px 0}#editBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#above em{font-style:normal;color:#fff;border-radius:5px;padding:0 5px}svg text{fill:var(--soft);font-size:13px}
 #pause{background:var(--go);color:#101418}
 #log{font-size:15px;padding:0;margin:0;list-style:none}#log li{border-bottom:1px solid var(--line);padding:6px 0}
 #full{display:none}
@@ -83,8 +83,8 @@ svg{display:block;width:100%;height:182px}
 #ride main{position:relative;max-width:none;padding:6px 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto auto auto auto 1fr;column-gap:12px;align-items:start}
 #ride main>*{grid-column:1/-1}#ride #field,#ride #warn,#ride .nums,#ride #heat,#ride #disk,#ride #above{grid-column:1}#ride #chartBox{grid-column:2;grid-row:1/span 6}
 #field{margin:0;border-radius:16px;padding:6px 14px 6px}#a1{font-size:46px;letter-spacing:-2px}#big{height:46px}#ring{flex-basis:46px;width:46px;height:46px}#ring text{font-size:21px}#state{font-size:17px}#rawLab{font-size:14px}#trio{margin-top:3px}#trio b{font-size:16px}#trio span{font-size:12px}#gauge{height:9px;margin:4px 0 1px}#gauge i{height:9px}#gNow{height:15px!important;top:-3px!important}#why{font-size:14px;line-height:1.3;min-height:18px}
-.nums{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 0}.lite .nums{grid-template-columns:repeat(2,minmax(0,1fr))}.nums div,.nums button{border-radius:12px;padding:3px 4px 2px}.nums b{font-size:27px}.nums span{font-size:13px}
-.lite .nums b{font-size:32px}#ride #tell{width:48%;right:auto;min-height:150px;border-radius:16px;grid-column:1}#tell b{font-size:36px}#heat{margin-top:5px;padding:1px 10px}#above{margin:5px 0 0;min-height:24px;font-size:15px}.seg{flex-basis:140px;padding:2px}.seg button{min-height:32px}
+.nums{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 0}.lite .nums,.run .nums{grid-template-columns:repeat(2,minmax(0,1fr))}.nums div,.nums button{border-radius:12px;padding:3px 4px 2px}.nums b{font-size:27px}.nums span{font-size:13px}
+.lite .nums b,.run .nums b{font-size:32px}#ride #tell{width:48%;right:auto;min-height:150px;border-radius:16px;grid-column:1}#tell b{font-size:36px}#heat{margin-top:5px;padding:1px 10px}#above{margin:5px 0 0;min-height:24px;font-size:15px}.seg{flex-basis:140px;padding:2px}.seg button{min-height:32px}
 #ride #warn:not(:empty){margin:6px 0 0;padding:6px 10px;font-size:14px;line-height:1.3}
 #dock{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0}#ask{flex:1 0 100%;margin:0;display:flex;align-items:center;gap:12px}#ask p{flex:1;margin:0;font-size:16px}#ask .row{flex:0 0 auto;flex-wrap:nowrap}#ask button{min-height:46px;white-space:nowrap}#gAvg{width:9px;margin-left:-4px}
 #dial,#bar{flex:1 1 0;margin:0!important}#dial button,#bar button{min-height:46px;font-size:17px;padding:2px 6px}#dial #dMid{line-height:1.1}#dMid small{font-size:12px}#full{display:block;flex:0 0 46px!important;font-size:22px!important}.isfull #full{display:none}
@@ -175,7 +175,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 15</p>
+<p class="soft">Version 15.1</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -494,7 +494,7 @@ function stepsFrom(ev) {
   });
   walk(doc?.steps); out.problems = problems; out.ftp = ftp || null; return out;
 }
-/* Intervals.icu run -> flat steps {name, dur, mph: [slow, fast] or null, aim: text, hard, dfa}. With resolve=true paces come in m/s,
+/* Intervals.icu run -> flat steps {name, dur, mph: [slow, fast] or null, goal: {unit, lo, hi} for the graph when it is set in watts or heart rate, aim: text, hard, dfa}. With resolve=true paces come in m/s,
    heart rate in bpm and power in watts. A step without a target is fine in a run; one without any length is not */
 function runStepsFrom(ev) {
   const doc = ev.workout_doc, out = [], problems = [], ref = { pace: doc?.threshold_pace, power: doc?.ftp, hr: doc?.lthr }; let n = 0;
@@ -509,7 +509,7 @@ function runStepsFrom(ev) {
     const dur = Math.round(timed ? s.duration : s.distance > 0 && mid ? s.distance / mid : 0); if (!(dur > 0 && dur <= 86400)) { problems.push(`step ${n} (${edge || text || 'Step'}) has no length`); return; }
     const mph = pace && pace.map(v => Math.round(v * 22.36936) / 10), span = (a, b, u) => a < b / 2 ? `up to ${b} ${u}` : a === b ? `${b} ${u}` : `${a}–${b} ${u}`;
     const share = pace && ref.pace ? mid / ref.pace : power && ref.power ? (power[0] + power[1]) / 2 / ref.power : hr && ref.hr ? (hr[0] + hr[1]) / 2 / ref.hr : null, hard = !edge && !rest && (share == null ? !!rep : share > (pace || power ? .9 : .94));
-    out.push({ name: edge || text || (rest ? 'Recovery' : hard ? 'Hard' : 'Easy'), dur, lo: 0, hi: 0, mph, aim: mph ? span(...mph, 'mph') : power ? span(...power.map(Math.round), 'W') : hr ? span(...hr.map(Math.round), 'bpm') : '', hard, dfa: !edge && !rep && !rest && !hard && !s.ramp && dur >= 600 });
+    out.push({ name: edge || text || (rest ? 'Recovery' : hard ? 'Hard' : 'Easy'), dur, lo: 0, hi: 0, mph, goal: mph || !(power || hr) ? null : { unit: power ? 'W' : 'bpm', lo: Math.round((power || hr)[0]), hi: Math.round((power || hr)[1]) }, aim: mph ? span(...mph, 'mph') : power ? span(...power.map(Math.round), 'W') : hr ? span(...hr.map(Math.round), 'bpm') : '', hard, dfa: !edge && !rep && !rest && !hard && !s.ramp && dur >= 600 });
   });
   walk(doc?.steps); out.problems = problems; return out;
 }
@@ -1028,7 +1028,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.1`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1327,11 +1327,11 @@ function tellHold() {
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
 const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
 $('tell').onclick = () => { tapped(); untell(); };
-/* A run uses the same screen with other tiles: pace from the speed typed in, and the foot pod */
+/* A run uses the same screen with fewer tiles. Speed and cadence are recorded and used for the advice, but not shown */
 function drawRun(hr) {
-  const c = stepsPerMin(podCadence()), t = (id, v) => { $(id).textContent = v; };
-  t('stepName', R.steps.length > 1 ? `${R.steps[R.i].name.slice(0, 12)}, ${R.i + 1} of ${R.steps.length}` : 'Time left'); t('eLab', toGo ? 'To go ⇄' : 'Run time ⇄'); t('nC', c ?? '--'); $('tC').lastElementChild.textContent = 'Steps a minute';
-  const mph = R.data.slice(-5).map(d => d[23]).filter(v => v != null); t('nT', mph.length ? mean(mph).toFixed(1) : '--'); t('tLab', 'Speed, mph'); t('zone', ''); $('zone').style.background = 'none'; $('tP').lastElementChild.textContent = 'Stryd W';
+  const t = (id, v) => { $(id).textContent = v; };
+  t('stepName', R.steps.length > 1 ? `${R.steps[R.i].name.slice(0, 12)}, ${R.i + 1} of ${R.steps.length}` : 'Time left'); t('eLab', toGo ? 'To go ⇄' : 'Run time ⇄');
+  $('tP').lastElementChild.textContent = 'Stryd W';
   if (R.riding && R.coach.text) t('why', R.coach.text);
   if (!R.riding) { t('state', R.held ? 'Paused' : 'Get ready'); }
   if (!R.warn && dev.h.on && dev.s.device && !dev.s.on) t('warn', 'Stryd lost. Reconnecting…');
@@ -1394,28 +1394,33 @@ function behind() {
   const out = []; let from = 0;
   R.data.forEach((d, n) => {
     if (n + 1 < R.data.length && R.data[n + 1][11] === d[11]) return; const s = R.steps[d[11] - 1], a = R.data[from][0], b = n + 1 < R.data.length ? R.data[n + 1][0] : R.el; from = n + 1;
-    if (s) { const start = d[11] - 1 === R.i && b === R.el ? Math.max(a, R.el - R.t) : a; if (start > a) out.push([a, start, planned(s, 0), planned(s, start - a)]); out.push([start, b, planned(s, 0), planned(s, b - start)]); }
+    if (s) { const start = d[11] - 1 === R.i && b === R.el ? Math.max(a, R.el - R.t) : a; if (start > a) out.push([a, start, planned(s, 0), planned(s, start - a), s]); out.push([start, b, planned(s, 0), planned(s, b - start), s]); }
   });
   return out;
 }
 function chart() {
-  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : (lite ? 252 : 170) - (dev.c.device ? 34 : 0) - (R.unsaved ? 34 : 0) - (R.s.run && R.steps.length > 1 ? 34 : 0), top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
+  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : (R.s.run ? 252 + Math.max(-20, Math.min(200, innerHeight - 733)) /* a run: as tall as the phone allows */ : lite ? 252 : 170) - (dev.c.device ? 34 : 0) - (R.unsaved ? 34 : 0) - (R.s.run && R.steps.length > 1 ? 34 : 0), top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
   const end = Math.max(now, next.length ? next[next.length - 1][1] : 0), a = zoom === 0 ? Math.max(0, now - R.t) : zoom === 1 ? Math.max(0, now - 300) : 0, b = Math.max(a + 30, zoom === 0 ? Math.max(now, a + step.dur) : zoom === 1 ? a + 1200 : end);
   const data = R.data.filter(d => d[0] >= a), x = t => (t - a) / (b - a) * W;
   // Watts from zero, heart rate and DFA each on a scale of their own
   let most = opt.ftp * 1.15; for (const d of data) if (d[1] > most) most = d[1]; for (const p of [...past, ...next]) if (p[0] < b && p[1] > a) most = Math.max(most, p[2], p[3]); most *= 1.04;
-  const run = R.s.run; if (run) most = Math.max(8, ...data.map(d => d[23] || 0), ...R.steps.map(q => q.mph ? q.mph[1] : 0)) * 1.35;   // a run: blocks are the speed, and Stryd's watts get a scale of their own
-  const topW = run ? Math.max(300, ...data.map(d => d[2] || 0)) * 1.15 : most, yp = w => base - Math.min(1, w / topW) * (base - top);
+  const run = R.s.run; if (run) most = Math.max(8, ...R.steps.map(q => q.mph ? q.mph[1] : 0)) * 1.35;   // a run: blocks are the planned speed, and Stryd's watts get a scale of their own. The speed that was run is recorded, not drawn
+  const topW = run ? Math.max(300, ...data.map(d => d[2] || 0), ...R.steps.map(q => q.goal?.unit === 'W' ? q.goal.hi : 0)) * 1.15 : most, yp = w => base - Math.min(1, w / topW) * (base - top);
   const yw = w => base - Math.min(1, w / most) * (base - top), yh = h => base - (Math.min(200, Math.max(60, h)) - 60) / 140 * (base - top), ya = v => dfaY(v, top, base);
   // Solid blocks in zone colours, column by column. When the app sets the power, the ridden part shows what it really asked for
   const N = Math.min(300, Math.round(W)), fill = {}, inside = (list, t) => { const p = list.find(p => t >= p[0] && t < p[1]); return p ? p[2] + (p[3] - p[2]) * (t - p[0]) / (p[1] - p[0]) : null; }; let i = 0;
   for (let n = 0; n < N; n++) {
     const t = a + (n + .5) / N * (b - a); let w = null;
-    if (run) { while (i + 1 < data.length && data[i + 1][0] <= t) i++; if (t < now && data[i] && Math.abs(data[i][0] - t) < Math.max(8, (b - a) / N)) w = data[i][23]; if (t >= now) { const n = next.findIndex(p => t >= p[0] && t < p[1]); w = n < 0 ? null : beltFor(R.steps[R.i + n].mph); } } else if (t >= now) w = inside(next, t); else if (watch) w = inside(past, t);
+    if (run) { const at = p => t >= p[0] && t < p[1], k = t < now ? -1 : next.findIndex(at); w = beltFor((k < 0 ? past.find(at)?.[4] : R.steps[R.i + k])?.mph); } else if (t >= now) w = inside(next, t); else if (watch) w = inside(past, t);
     else { while (i + 1 < data.length && data[i + 1][0] <= t) i++; if (data[i] && Math.abs(data[i][0] - t) < Math.max(8, (b - a) / N)) w = data[i][1]; }
     if (w) { const key = (run ? '#2c5fa8' : zoneOf(w, opt.ftp)[2]) + (t < now ? '' : '|'); fill[key] = (fill[key] || '') + `M${f(n / N * W)} ${base}V${f(yw(w))}h${f(W / N + .4)}V${base}z`; }
   }
   const blocks = Object.entries(fill).map(([c, d]) => `<path d="${d}" fill="${c.replace('|', '')}" opacity="${c.endsWith('|') ? .72 : 1}"/>`).join('');
+  // A run step set in watts or heart rate: its range as a band, on the scale of the Stryd watts or of the heart rate, and filled below. What has been run is a little stronger
+  const bands = !run ? '' : [...past.map(p => [p[0], p[1], p[4]]), ...next.map((p, n) => [p[0], p[1], R.steps[R.i + n], 1])].map(([from, to, s, coming]) => {
+    const g = s.goal, l = Math.max(0, x(from)), r = Math.min(W, x(to)); if (!g || r <= l) return ''; const y = g.unit === 'W' ? yp : yh, hi = y(g.hi), lo = Math.max(hi + 3, y(g.lo)), col = g.unit === 'W' ? '#ffd27a' : '#ff8f8f', box = (Y, h, o) => `<rect x="${f(l)}" y="${f(Y)}" width="${f(r - l)}" height="${f(Math.max(0, h))}" fill="${col}" opacity="${o}"/>`;
+    return `<g class="goal${coming ? '' : ' done'}">${box(hi, lo - hi, .5)}${box(lo, base - lo, coming ? .2 : .3)}</g>`;
+  }).join('');
   // A thin gap between steps
   const gaps = [...past, ...next].map(p => p[0]).filter(t => t > a && t < b && t !== now).concat(R.t === 0 && now > a ? [now] : []).map(t => `<rect x="${f(x(t) - 1)}" y="${top}" width="2" height="${base - top}" fill="#101418"/>`).join('');
   const every = Math.max(1, Math.floor(data.length / 300)), avg = opt.smooth;
@@ -1427,7 +1432,7 @@ function chart() {
   const mins = (b - a) / 60, every2 = [.5, 1, 2, 5, 10, 15, 20, 30, 60].find(m => mins / m <= 8) || 120; let ticks = '';
   for (let m = Math.ceil(a / 60 / every2) * every2; m * 60 <= b; m += every2) { const X = x(m * 60); if (X < 8 || X > W - 10) continue; ticks += `<path d="M${f(X)} ${base}v4" stroke="#8b98a4"/><text x="${f(X)}" y="${H - 2}" text-anchor="middle">${m % 1 ? clock(m * 60) : m}</text>`; }
   svg.style.height = `${H}px`;
-  svg.innerHTML = `<text x="0" y="11"><tspan style="fill:#fff">DFA</tspan><tspan dx="10" style="fill:#ff8f8f">Heart rate</tspan>${lite ? '' : `<tspan dx="10" style="fill:#ffd27a">${run ? 'Stryd watts' : 'Your watts'}</tspan>`}${run && !lite ? '<tspan dx="10" style="fill:#8fb8f0">Speed</tspan>' : ''}</text>` + blocks + gaps + (run ? (lite ? [] : [4, 8]).map(v => dash(yw(v), '#3a4650', '1 0') + label(2, yw(v) - 3, '#d3dbe1', `${v} mph`)).join('') : dash(yw(opt.ftp), '#8b98a4', '1 0') + label(2, yw(opt.ftp) - 4, '#d3dbe1', `FTP ${opt.ftp}`) + label(2, yw(opt.ftp / 2) + 4, '#d3dbe1', Math.round(opt.ftp / 2)))
+  svg.innerHTML = `<text x="0" y="11"><tspan style="fill:#fff">DFA</tspan><tspan dx="10" style="fill:#ff8f8f">Heart rate</tspan>${lite ? '' : `<tspan dx="10" style="fill:#ffd27a">${run ? 'Stryd watts' : 'Your watts'}</tspan>`}${run && R.steps.some(q => q.mph) ? '<tspan dx="10" style="fill:#8fb8f0">Planned speed</tspan>' : ''}</text>` + blocks + bands + gaps + (run ? (R.steps.some(q => q.mph) ? [4, 8] : []).map(v => dash(yw(v), '#3a4650', '1 0') + label(2, yw(v) - 3, '#d3dbe1', `${v} mph`)).join('') : dash(yw(opt.ftp), '#8b98a4', '1 0') + label(2, yw(opt.ftp) - 4, '#d3dbe1', `FTP ${opt.ftp}`) + label(2, yw(opt.ftp / 2) + 4, '#d3dbe1', Math.round(opt.ftp / 2)))
     + dash(ya(R.c.target), '#5fe3c2', '6 5') + dash(ya(R.c.floor), '#ffb4ab', '2 5') + label(W * .36, ya(R.c.target) - 4, '#5fe3c2', R.c.target.toFixed(2)) + label(W * .36, ya(R.c.floor) - 4, '#ffb4ab', R.c.floor.toFixed(2))
     + line(path(smooth, yp), '#ffd27a', 1.2) + line(path(d => d[4], yh), '#ff6b6b', 1.6) + line(path(d => d[6] != null && d[6] <= 3 ? d[5] : null, ya), '#ffffff', 2.4)
     + [100, 140, 180].map(h => label(W - 2, yh(h) + 4, '#ff8f8f', h, 1)).join('') + `<path d="M${f(Math.max(1, x(now)))} ${top}V${base}" stroke="#7cb7ff" stroke-width="2"/>` + ticks;
