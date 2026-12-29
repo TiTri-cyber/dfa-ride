@@ -248,7 +248,7 @@ async def control(p, check=True, mode='lower'):
 @test
 async def bike_check_then_workout(b):
     p = await Page().open(b); await control(p); await p.ride(3); assert 'Pedal easily' in await p.text('tell') and '1 of 6' in await p.text('tell'); await p.shot('check'); await p.ride(20); assert await p.asked() == 80, await p.asked(); await p.ride(45); assert await p.asked() == 110
-    await p.ride(56); assert 'Stop pedaling' in await p.text('tell'), await p.text('tell'); await p.ride(10, cad=0); assert await p.asked() == 'flat'; await p.ride(48); assert 'Tap Pause' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); await p.wait(); await p.ride(5); await p.shot('check-light'); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(47); assert 'Bluetooth off' in await p.text('tell'), await p.text('tell')
+    await p.ride(56); assert 'Stop pedaling' in await p.text('tell'), await p.text('tell'); await p.ride(10, cad=0); assert await p.asked() == 'flat'; await p.ride(48); assert 'Tap Pause' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); await p.wait(); await p.ride(8); await p.shot('check-light'); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(47); assert 'Bluetooth off' in await p.text('tell'), await p.text('tell')
     await p.js("() => { __away = true; __dev.t.gatt.disconnect(); }"); await p.ride(8); assert await paused(p); await p.js("() => { __away = false }"); await p.wait(9000); n = await p.js("__cmds.filter(c => c[0] === 5).length"); await p.ride(5); assert n == await p.js("__cmds.filter(c => c[0] === 5).length"), 'watts before Resume'; await p.p.click('#pause'); await p.wait(); await p.ride(80); assert '6 of 6' in await p.text('tell'), await p.text('tell'); await p.ride(50)
     t = (await p.text('tell')).replace('\n', ' '); assert 'Bike check fine' in t and 'Not tried' not in t, t; assert 'Warm-up' in await p.text('stepName') and not await paused(p); await p.shot('check-fine'); await p.ride(20); await p.end(); await p.wait(3000); t = await p.text('report'); assert 'commands confirmed' in t and 'Connection lost: trainer 1 time' in t and 'follows the watts: fine' in t, t; await p.shot('report')
     r = await p.rows(); e = ' | '.join(x['events'] for x in r if x['events']); assert all(x in e for x in ('start lower', 'cmd 80W ok', 'cmd flat ok', 'stopped pedaling', 'pause: You paused', 'resume', 'trainer lost', 'trainer back', 'cmd stop ok', 'end state')), e[-900:]; assert 'Pretend' not in e, 'a device name in the file'; assert len({len(x) for x in r}) == 1
@@ -263,7 +263,7 @@ async def light(p, yes=True):
     assert await p.seen('ask') and 'light' in await p.text('askText'), 'no question about how the bike feels'; await p.p.click('#askYes' if yes else '#askNo'); await p.wait(100)
 async def whole_check(p, answer=True, **paused_):
     """Every step of the bike check, done as told. paused_: what the bike reports while paused"""
-    await p.ride(135); await p.ride(10, cad=0); await p.ride(37); assert 'Tap Pause' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); await p.wait(); await p.ride(6, **paused_)
+    await p.ride(135); await p.ride(10, cad=0); await p.ride(37); assert 'Tap Pause' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); await p.wait(); await p.ride(8, **paused_)
     if answer is not None and await p.seen('ask'): await light(p, answer)
     await p.p.click('#pause'); await p.wait(); await p.ride(50); assert 'Bluetooth off' in await p.text('tell'), await p.text('tell')
     await p.js("() => { __away = true; __dev.t.gatt.disconnect(); }"); await p.ride(8); await p.js("() => { __away = false }"); await p.wait(9000); await p.ride(5); await p.p.click('#pause'); await p.wait(); await p.ride(110)
@@ -274,7 +274,7 @@ async def bike_check_doubts_a_false_release(b):
 @test
 async def bike_check_doubts_a_quick_resume(b):
     """The trainer comes back and confirms flat-road mode but gives 225 W. Resume comes before that can be judged"""
-    p = await Page().open(b); await control(p); await p.ride(135); await p.ride(10, cad=0); await p.ride(37); await p.p.click('#pause'); await p.wait(); await p.ride(6); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(50)
+    p = await Page().open(b); await control(p); await p.ride(135); await p.ride(10, cad=0); await p.ride(37); await p.p.click('#pause'); await p.wait(); await p.ride(8); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(50)
     await p.js("() => { __away = true; __dev.t.gatt.disconnect(); }"); await p.ride(8); await p.js("() => { __away = false }")
     for _ in range(90):
         await p.wait(100)
@@ -483,7 +483,7 @@ async def run_workout_from_intervals(b):
     assert await p.js('__cmds.length') == 0; await reopen(p); assert 'treadmill run' in await p.text('resumeBtn'); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert '6 of 6' in await p.text('stepName'); return p
 @test
 async def planned_speed_waits_for_heart_rate(b):
-    """A faster planned step begins while heart rate is over its limit, gets there right after, or is missing. A slower step is always announced"""
+    """A faster planned step begins while heart rate is over its limit, gets there right after, or is missing. After a "slow down", the recovery comes as a ceiling, because the runner may be slower already"""
     faster = lambda said: [x for x in said if 'belt to 7.6' in x]
     for what in ('over', 'later', 'missing'):
         p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None, runHard=160); await p.ride(110, strapOnly=True, hr=130)
@@ -498,13 +498,31 @@ async def planned_speed_waits_for_heart_rate(b):
         else:
             await p.wait(1500); assert '7.6 mph' not in t.split('\n')[0] and 'Hold your speed' in t and not faster(await p.js('__said')), (what, t, await p.js('__said')); await p.shot(f'tell-hold-{what}')
             await p.js('window.__nohr = false'); await go(3, 130); await p.wait(1500); assert '7.6 mph' in await p.text('tell') and len(faster(await p.js('__said'))) == 1, (what, await p.text('tell'), await p.js('__said'))
-            for _ in range(70):   # the recovery is slower: told at any heart rate
+            for _ in range(70):
                 if '3 of 6' in await p.text('stepName'): break
                 await go(1, 170)
-            await p.wait(1500); assert 'mph for' in (await p.text('tell')).replace('\n', ' ') and any('belt to 5.3' in x for x in await p.js('__said')), (await p.text('tell'), await p.js('__said'))
+            await p.wait(1500); assert (await p.text('tell')).startswith('No faster than\n5.3 mph') and any('no faster than 5.3' in x for x in await p.js('__said')), (await p.text('tell'), await p.js('__said'))
         assert await p.js('__cmds.length') == 0
         if what != 'missing': await p.c.close()
     return p
+@test
+async def a_taken_back_step_allows_nothing_faster(b):
+    """4 mph, then 8 mph that is taken back, then 6 mph while heart rate is still too high: the runner may still be at 4"""
+    p = await Page().open(b); await pick_run(p, [PACE(30, 1.75, 1.83), PACE(40, 3.53, 3.62), PACE(60, 2.64, 2.72), PACE(60, 1.32, 1.36), PACE(600, 2.64, 2.72)]); await p.p.click('#rides button'); await start_run(p, runMin=None, runHr=150, runHard=160)
+    async def into(n, hr):
+        for _ in range(70):
+            if f'{n} of 5' in await p.text('stepName'): return
+            await p.ride(1, strapOnly=True, hr=hr)
+    await into(2, 130); assert '8.0 mph' in await p.text('tell'), await p.text('tell'); await p.ride(3, strapOnly=True, hr=170); assert 'taken back' in await p.text('log')
+    await into(3, 170); await p.wait(1500); t, said = await p.text('tell'), await p.js('__said'); assert t.startswith('No faster than') and '6.0 mph' in t and not any('belt to 6.0' in x for x in said) and any('no faster than 6.0' in x for x in said), (t, said); await p.shot('tell-no-faster')
+    await into(4, 170); await p.wait(1500); assert any('belt to 3.0' in x for x in await p.js('__said')), 'slower than every speed told is told at any heart rate'
+    await into(5, 170); assert (await p.text('tell')).startswith('Hold your speed'), await p.text('tell'); await p.ride(3, strapOnly=True, hr=130); assert '6.0 mph' in await p.text('tell') and 'Hold' not in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0; return p
+@test
+async def a_skipped_step_allows_nothing_faster(b):
+    """8 mph is still on the screen when the runner skips to 6 mph, and heart rate has just reached the limit"""
+    p = await Page().open(b); await p.option('oHold', False); await pick_run(p, [PACE(30, 1.75, 1.83), PACE(40, 3.53, 3.62), PACE(600, 2.64, 2.72)]); await p.p.click('#rides button'); await start_run(p, runMin=None, runHr=150, runHard=160); await p.ride(4, strapOnly=True, hr=130)
+    await p.p.click('#skip'); assert '8.0 mph' in await p.text('tell'); await p.js('__sec({ strapOnly: true, hr: 170 })'); await p.p.click('#skip'); await p.wait(1500); t, said = await p.text('tell'), await p.js('__said')
+    assert t.startswith('No faster than') and '6.0 mph' in t and not any('belt to 6.0' in x for x in said), (t, said); return p
 @test
 async def one_step_run_says_its_speed(b):
     p = await Page().open(b); await pick_run(p, [PACE(300, 3.3, 3.5, text='Steady')]); await p.p.click('#rides button'); await start_run(p, runMin=None); await p.wait(1200); await p.ride(3, strapOnly=True, hr=120); await p.wait(1500)
@@ -513,8 +531,8 @@ async def one_step_run_says_its_speed(b):
 @test
 async def nothing_is_spoken_after_pause_or_end(b):
     for stop in ('#pause', 'end'):
-        p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None); assert await p.until(5, lambda: p.seen('tell'), 1, strapOnly=True, hr=120)
-        await p.js('__said.length = 0'); await p.p.click('#skip'); await p.p.click('#skip') if not await p.seen('tell') else None
+        p = await Page().open(b); await p.option('oHold', False); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None); await p.ride(4, strapOnly=True, hr=120)
+        await p.p.click('#skip'); assert '7.6 mph' in await p.text('tell'); await p.js('__said.length = 0')
         if stop == 'end': await p.p.click('#stop'); await p.p.click('#yes')
         else: await p.p.click(stop)
         await p.wait(2500); assert await p.js('__said.length') == 0, (stop, await p.js('__said'))

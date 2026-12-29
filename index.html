@@ -562,7 +562,7 @@ function rideReport(rows) {
 const CHECK = [
   { name: 'Check: easy', dur: 60, w: 80, say: 'Pedal easily at 80 to 90 rpm' }, { name: 'Check: more', dur: 60, w: 110, say: 'The bike should get a little harder' },
   { name: 'Check: stop', dur: 45, w: 80, say: 'Stop pedaling for 10 seconds, then go on' }, { name: 'Check: pause', dur: 45, w: 80, say: 'Tap Pause and pedal gently in an easy gear. Answer the question, then tap Resume' },
-  { name: 'Check: signal', dur: 75, w: 80, say: 'Switch Bluetooth off for 15 seconds, then on. When the trainer is back, pedal gently for 5 seconds, then tap Resume' }, { name: 'Check: done', dur: 45, w: 80, say: 'Pedal easily. The result comes next' }];
+  { name: 'Check: signal', dur: 75, w: 80, say: 'Switch Bluetooth off for 15 seconds, then on. When the trainer is back, pedal gently for 10 seconds, then tap Resume' }, { name: 'Check: done', dur: 45, w: 80, say: 'Pedal easily. The result comes next' }];
 /* Never over 110 W, whatever the trainer reports. null: its range leaves no room for an easy check. Where only one easy level
    fits, both parts use it, and the result says that following the watts is not certain */
 const CHECK_TOP = 110, CHECK_GAP = 25;
@@ -584,11 +584,11 @@ function letGo(ev, i, end) {
   const at = ev[i].at, last = to < ev.length ? ev[to].at : ev[ev.length - 1].at;
   if (ack == null) return last - at < 6 ? say('open', 'too short to tell') : say('bad', 'flat-road mode was not confirmed in time');
   if (ack - at >= 6) return say('bad', 'flat-road mode was not confirmed in time');
-  const got = ev.slice(i, to).map(e => [e.at, /^free (-?\d+)W/.exec(e.text)]).filter(x => x[1] && x[0] >= ack + 2).map(x => +x[1][1]).slice(-5), w = got.length ? Math.round(mean(got)) : null, much = w > want + Math.max(15, want * .12);
-  if (much && got.length >= 3) return say('bad', `it confirmed flat-road mode but still gave ${w} W. A hard gear can do that too`);
-  // Its word alone is no proof: it has to hold, and something has to be measured
+  const got = ev.slice(i, to).map(e => [e.at, /^free (-?\d+)W/.exec(e.text)]).filter(x => x[1] && x[0] >= ack + 2).map(x => +x[1][1]).slice(-5), w = got.length ? Math.round(mean(got)) : null;
+  if (got.length >= 3 && w > want + Math.max(15, want * .12)) return say('bad', `it confirmed flat-road mode but still gave ${w} W. A hard gear can do that too`);
+  // Its word alone is no proof: it has to hold, and enough has to be measured, also when it looks light
   if (!held) return say('open', 'flat-road mode was confirmed, but that did not hold');
-  if (w == null || much) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${w == null ? '' : `. The last was ${w} W`}`);
+  if (got.length < 3) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${w == null ? '' : `. The last was ${w} W`}`);
   return say('ok', `flat-road mode confirmed, then ${w} W`);
 }
 /* rows: the lines of the check steps, first: number of the first of them. Returns [{name, state, text}]
@@ -1097,7 +1097,7 @@ function second() {
     const away = R.stopAt ? (Date.now() - R.stopAt) / 1000 : 0; R.stopAt = null;
     if (R.back) R.back.from = R.data.length; if (away > 30 && !watch && opt.brk) backFromBreak(away);
     if (R.el) hear('pedaling'); if (R.steps[R.i].check) tellCheck();
-    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); R.cue = null; if (R.steps.length > 1 || R.steps[0].aim) tellStep(); } live.rr = []; live.sec = []; }
+    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); R.belt = null; if (R.steps.length > 1 || R.steps[0].aim) tellStep(); } live.rr = []; live.sec = []; }
   if (R.riding && R.idle >= 3) { R.riding = false; R.heavy = 0; if (R.el) { R.stopAt ??= Date.now() - 3000; R.free = 0; hear('stopped pedaling'); } withdraw(); }
   if (!R.riding) {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
@@ -1150,7 +1150,7 @@ function second() {
 function loose(pw, cad) {
   if (conf.key !== 'free') { R.free = 0; } else if (R.free++ < 20 && pw != null && R.data.length) hear(`free ${Math.round(pw)}W ${cad == null ? '--' : Math.round(cad)}rpm`);
   if (heard.length > 100) lastWords();   // a long pause: into the last line, before the list is full
-  if (R.steps[R.i].check && R.held && R.why === 'You paused.' && !R.asked && R.free >= 3) {
+  if (R.steps[R.i].check && R.held && R.why === 'You paused.' && !R.asked && R.free >= 6) {
     const said = t => () => { R.feel = false; note(`You: the bike ${t}`); }; R.asked = R.feel = true;
     askRider('Pedal gently in an easy gear. Does the bike feel light now? Leave this open if you are not sure.', 'Yes, it is light', said('got light'), 'No, still heavy', said('stayed heavy'));
   }
@@ -1267,13 +1267,15 @@ function draw() {
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
   box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
-  if (up) SOUND.up(); else SOUND.down(); R.up = up;
+  if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
 }
 /* "Speed up" stands only as long as heart rate is there and under the limit. It is looked at again before it is spoken, and every second */
 const upHolds = () => { const hr = fresh(live.hr, live.hAt); return hr != null && hr < R.upLimit; };
+/* A faster step was taken back or skipped while it was on the screen: nobody knows if the runner did it already */
+const unsure = () => { if (R.up && R.was !== undefined && R.belt) R.belt.lo = R.was && R.was.unit === R.belt.unit ? Math.min(R.was.lo, R.belt.lo) : 0; };
 function takeBack() {
-  if (!R.up || upHolds()) return; const gone = fresh(live.hr, live.hAt) == null; untell();
+  if (!R.up || upHolds()) return; unsure(); const gone = fresh(live.hr, live.hAt) == null; untell();
   note(`Speed up taken back: ${gone ? 'no heart rate' : 'heart rate is at your limit'}`); SOUND.low();
 }
 /* The bike check */
@@ -1289,12 +1291,13 @@ function endCheck() {
 }
 /* The heart rate limit of a run at this moment */
 const runTop = () => Math.round(R.steps[R.i].hard ? R.s.runHard : fadedLimit(R.s.runHr, R.s.runHard, R.hardEnd == null ? null : R.el - R.hardEnd));
-/* Does this step ask for no more than the one told before it? Then it can be told at any heart rate */
+/* Is this step easier or faster than what the runner does now? R.belt: the lowest and highest the runner may be at after what the app said.
+   Easier can be told at any heart rate. 'maybe': a step in between, after advice or a step that was taken back */
 const effort = s => { const n = s.mph ? [beltFor(s.mph)] : (s.aim?.match(/[\d.]+/g) || []).map(Number); return n.length ? { unit: s.mph ? 'mph' : s.aim.split(' ').pop(), v: mean(n) } : null; };
-const noFaster = (s, old) => { if (s.name === 'Cool-down') return true; const a = effort(s), b = old && effort(old); return a && b && a.unit === b.unit ? a.v <= b.v : !a && !s.hard; };
+const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effort(s), b = R.belt; return !a ? s.hard ? 'faster' : 'easier' : !b || a.unit !== b.unit ? 'faster' : a.v <= b.lo ? 'easier' : a.v < b.hi ? 'maybe' : 'faster'; };
 /* What to set the belt to when a step begins. A faster one waits until heart rate is there and under the limit, like any "Speed up" */
 function tellStep() {
-  R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && !noFaster(R.steps[R.i], R.cue); /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); R.cue = R.steps[R.i];
+  unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
   box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up;
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
@@ -1302,8 +1305,9 @@ function tellStep() {
 }
 function tellHold() {
   const s = R.steps[R.i], belt = beltFor(s.mph), box = $('tell'), why = fresh(live.hr, live.hAt) == null ? 'No heart rate' : 'Heart rate is at your limit'; R.up = false;
-  box.className = 'step'; box.firstChild.textContent = 'Hold your speed'; box.lastChild.textContent = `${why}. ${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name} comes when that is fine again.`; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
-  note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`Hold your speed. ${why}.`);
+  const what = belt ? `${belt.toFixed(1)} mph` : s.aim || s.name, most = pull(s) === 'maybe'; if (most) R.belt.hi = effort(s).v;   // the runner may be under or over this step: only a ceiling is safe to tell
+  box.className = 'step'; box.firstChild.textContent = most ? `No faster than\n${what}` : 'Hold your speed'; box.lastChild.textContent = most ? `${why}.` : `${why}. ${what} comes when that is fine again.`; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
+  note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`${most ? `Go no faster than ${belt ? belt.toFixed(1) : what.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}` : 'Hold your speed'}. ${why}.`);
 }
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
 const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
