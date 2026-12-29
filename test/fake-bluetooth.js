@@ -1,10 +1,12 @@
 // A pretend trainer and heart rate strap, loaded before the page. Nothing here talks to real hardware.
 window.__cmds = []; window.__min = 0; window.__nohr = false; window.__away = false; window.__refuse = false;
+window.__flat = ''; window.__acks = [];   // how flat-road commands are answered: '' at once, 'reject', 'silent' or 'late'
 class Ch {
   constructor(id) { this.id = id; }
   async startNotifications() { return this; }
   async readValue() { if (window.__min && this.id.includes('2ad8')) { const d = new DataView(new ArrayBuffer(6)); d.setInt16(0, __min, true); d.setInt16(2, 2000, true); return d; } throw Error('none'); }
-  async writeValueWithResponse(v) { const b = [...new Uint8Array(v.buffer)]; __cmds.push(b); if (__refuse) return; this.oncharacteristicvaluechanged?.({ target: { value: new DataView(new Uint8Array([0x80, b[0], 1]).buffer) } }); }
+  async writeValueWithResponse(v) { const b = [...new Uint8Array(v.buffer)]; __cmds.push(b); if (__refuse) return; const answer = code => { __acks.push([b[0], code]); this.oncharacteristicvaluechanged?.({ target: { value: new DataView(new Uint8Array([0x80, b[0], code]).buffer) } }); };
+    if (b[0] === 17 && __flat === 'silent') return; if (b[0] === 17 && __flat === 'late') return void setTimeout(() => answer(1), 2500); answer(b[0] === 17 && __flat === 'reject' ? 4 : 1); }
 }
 const chs = {}, ch = u => chs[u] ??= new Ch(u), one = id => chs[Object.keys(chs).find(k => k.includes(id))];
 const mk = name => { const d = new EventTarget(); d.name = name; d.gatt = { connect: async () => { if (__away) throw Error('away'); return { getPrimaryService: async () => ({ getCharacteristic: async u => ch(u) }) }; }, disconnect() { d.dispatchEvent(new Event('gattserverdisconnected')); } }; return d; };
