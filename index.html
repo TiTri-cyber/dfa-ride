@@ -1378,13 +1378,20 @@ function applyEditor() {
 }
 $('editBtn').onclick = () => $('edit').hidden ? openEditor() : editor(false); $('eCancel').onclick = () => editor(false); $('eApply').onclick = applyEditor;
 $('stop').onclick = () => { $('confirm').hidden = false; $('confirm').scrollIntoView({ block: 'center' }); }; $('no').onclick = () => { $('confirm').hidden = true; }; $('yes').onclick = finish;
-$('again').onclick = () => { R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); showKept(); };
+let sureGone = false;   // the rider was told that this ride exists only in memory
+$('again').onclick = () => {
+  // Leaving this screen drops the ride from memory. If the phone doesn't hold all of it, try once more, and then ask
+  if (!demo && R.data.length && R.unsaved && !keep()) {
+    if (!sureGone) { sureGone = true; $('keptNote').textContent = R.csv ? 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.' : 'This ride has not been saved, and this phone could not keep a copy. Save the data now, or it is gone.'; $('again').textContent = R.csv ? 'Yes, new ride' : 'Delete it, new ride'; return; }
+    dropRide();   // what is stored is only a part, and must not pass for the ride
+  }
+  sureGone = false; $('again').textContent = 'New ride'; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); showKept(); };
 const COLS = 'second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr,pod_speed_mph,pod_cadence_raw,speed_advice_mph,sensitivity';
 function download(data, at) {
   const a = document.createElement('a'), n = COLS.split(',').length; a.href = URL.createObjectURL(new Blob([COLS + '\n' + data.map(d => Array.from({ length: n }, (_, i) => typeof d[i] === 'string' ? `"${d[i].replace(/"/g, '')}"` : d[i] ?? '').join()).join('\n')], { type: 'text/csv' }));
   a.download = `dfa-ride-${new Date(at).toLocaleDateString('sv')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
-$('csv').onclick = () => { download(R.data, Date.now()); if (!demo) markSaved(); };
+$('csv').onclick = () => { download(R.data, Date.now()); if (demo) return; if (!R.unsaved) return markSaved(); R.csv = true; if (sureGone) { $('keptNote').textContent = 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.'; $('again').textContent = 'Yes, new ride'; } };
 /* The last ride kept on this phone, finished or not */
 function keptRide() { const k = store.get('ride8'); if (!k) return null; k.data = []; k.top ??= Infinity; k.cap ??= Infinity; for (let n = 0; n < k.chunk; n++) { const part = store.get(`rows.${n}`); if (!Array.isArray(part)) break; k.data.push(...part); } k.damaged = k.n != null && k.data.length !== k.n; return k; }
 const rideName = k => `${new Date(k.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(k.el)}`;
