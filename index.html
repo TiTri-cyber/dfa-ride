@@ -577,14 +577,14 @@ function checkSteps(min, max = 4000) {
    only a confirmation that still holds counts, with what was measured after it. A bike that says flat road but keeps giving more than it was asked for did not let go */
 function letGo(ev, i, end) {
   const say = (state, text, since) => ({ state, text, since }), stop = ev.findIndex((e, k) => k > i && end.test(e.text)), to = stop < 0 ? ev.length : stop;
-  let want = 80, first = null, now = null; const spans = [];   // first: when it first confirmed. now: the confirmation that holds, {at, got: watts measured since}, or null
-  const confirm = at => { first ??= at; if (!now) spans.push(now = { at, got: [] }); };
+  let want = 80, first = null, now = null; const spans = [];   // first: when it first confirmed. now: the confirmation that holds, {at, k: its place in ev, got: watts measured since}, or null
+  const confirm = (at, k) => { first ??= at; if (!now) spans.push(now = { at, k, got: [] }); };
   for (const [k, e] of ev.slice(0, to).entries()) {
     const watts = /^send (\d+)W/.exec(e.text), free = /^free (-?\d+)W/.exec(e.text);
     if (k > i && watts) return say('bad', 'watts were sent before you went on');
     if (watts) want = Math.max(80, +watts[1]);
     if (watts || /^(trainer |cmd flat (?!ok))/.test(e.text)) { now = null; if (k <= i) { first = null; spans.length = 0; } }   // nothing measured so far says anything about later
-    else if (/^cmd flat ok/.test(e.text)) confirm(e.at); else if (free && k >= i && now && e.at >= now.at + 2) now.got.push(+free[1]);
+    else if (/^cmd flat ok/.test(e.text)) confirm(e.at, k); else if (free && k >= i && now && e.at >= now.at + 2) now.got.push(+free[1]);
   }
   const at = ev[i].at, last = to < ev.length ? ev[to].at : ev[ev.length - 1].at;
   if (first == null) return last - at < 6 ? say('open', 'too short to tell') : say('bad', 'flat-road mode was not confirmed in time');
@@ -594,7 +594,7 @@ function letGo(ev, i, end) {
   // Its word alone is no proof: it has to hold, and enough has to be measured after the latest confirmation, also when it looks light
   if (!now) return say('open', 'flat-road mode was confirmed, but that did not hold');
   if (now.got.length < 3) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${now.got.length ? `. The last was ${watts(now)} W` : ''}`);
-  return say('ok', `flat-road mode confirmed, then ${watts(now)} W`, now.at);
+  return say('ok', `flat-road mode confirmed, then ${watts(now)} W`, now.k);
 }
 /* rows: the lines of the check steps, first: number of the first of them. Returns [{name, state, text}]
    state: 'ok', 'bad', 'open' (tried, but it proves nothing) or 'skipped'. Only 'ok' everywhere is a pass */
@@ -611,8 +611,8 @@ function checkResult(rows, first = 1) {
   // On Pause the rider also says how it felt: a confirmation is only what the bike claims
   const pauses = all(/^pause: You paused/);
   sum('Lets go on Pause', pauses.map((i, n) => {
-    const g = letGo(ev, i, /^(resume|trainer lost)/), said = ev.slice(i, pauses[n + 1]).filter(e => /^you: the bike /.test(e.text)).pop(), word = said?.text;
-    return /heavy/.test(word) ? { state: 'bad', text: `you said it stayed heavy${g.state === 'ok' ? ', although it confirmed flat-road mode' : ''}` } : g.state !== 'ok' ? g : word && said.at < g.since ? { state: 'open', text: 'you said it got light, but the bike confirmed again after that' } : word ? { ...g, text: `${g.text}, and you felt it get light` } : { state: 'open', text: 'you did not say if the bike got light' };
+    const g = letGo(ev, i, /^(resume|trainer lost)/), said = all(/^you: the bike /).filter(k => k > i && !(k >= pauses[n + 1])).pop(), word = ev[said]?.text;   // compared by order: times are rounded, so two events can carry the same one
+    return /heavy/.test(word) ? { state: 'bad', text: `you said it stayed heavy${g.state === 'ok' ? ', although it confirmed flat-road mode' : ''}` } : g.state !== 'ok' ? g : word && said < g.since ? { state: 'open', text: 'you said it got light, but the bike confirmed again after that' } : word ? { ...g, text: `${g.text}, and you felt it get light` } : { state: 'open', text: 'you did not say if the bike got light' };
   }), 'Pause was not tapped');
   sum('Lost signal waits for Resume', all(/^trainer lost/).map(i => {
     const find = test => ev.findIndex((e, k) => k > i && test.test(e.text)), back = find(/^trainer back/), on = find(/^resume/), again = find(/^trainer lost/);
