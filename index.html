@@ -766,6 +766,7 @@ function fitFile(rows, run) {
   const heard = d => String(d[27] ?? '').split(' | ').map(x => [parseFloat(x), x.replace(/^\S+ /, '')]), stops = (i) => [...heard(rows[i]), ...heard(rows[i + 1])].some(([t, x]) => t >= rows[i][13] / 1000 - .06 && t <= rows[i + 1][13] / 1000 + .06 && /^(pause:|stopped pedaling|continued )/.test(x));
   const line = []; let slept = 0, guessed = 0;   // every second that counts: [time, its line or null, speed in m/s]
   T.forEach((t, i) => {
+    if (rows[i][14] === 'The page was asleep.') slept++;   // a line the app added for a missed second
     line.push([t, rows[i], run && rows[i][23] != null ? rows[i][23] / 2.236936 : null]); const hole = i + 1 < T.length ? T[i + 1] - t - 1 : 0;
     if (hole > 0 && hole <= FIT_NAP_S && !stops(i)) { slept += hole; for (let k = 1; k <= hole; k++) line.push([t + k, null, null]); }
   });
