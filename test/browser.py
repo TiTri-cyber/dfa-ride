@@ -239,6 +239,20 @@ async def layout(b):
 async def ride_survives_a_reload(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(20, cad=0); await p.ride(20); n = secs(await p.text('nE')); await p.p.goto('https://app.test/'); assert await p.seen('resumeBtn'); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); assert await paused(p) and n - secs(await p.text('nE')) <= 10; await p.p.click('#pause'); await p.wait(); await p.ride(5); assert not await paused(p); return p
 
+# ---- sensitivity ----
+@test
+async def sensitivity_changes_during_a_ride(b):
+    p = await Page().open(b); await p.js('window.__r = new Rider(240)'); await p.start(STEADY); await p.ride(140); name = lambda: p.text('dName'); assert 'DFA power' in await name(); await p.p.click('#dMid'); assert 'DFA goal' in await name(); await p.p.click('#dMid'); assert 'sensitivity' in await name() and await p.text('dVal') == 'Normal', await p.text('dVal'); w = await p.asked()
+    for x in ('Quick', 'Very quick', 'Very quick'): await p.p.click('#dUp'); assert await p.text('dVal') == x
+    await p.shot('sens'); assert await p.asked() == w, 'the setting itself changed the watts'; assert 'sensitivity very quick' in await p.text('log'); await p.ride(900); fast = int(await p.asked()) - int(w)
+    for _ in range(5): await p.p.click('#dDown')
+    assert await p.text('dVal') == 'Very calm'; w2 = await p.asked(); await p.ride(900); slow = int(await p.asked()) - int(w2); assert fast > 2 * slow >= 0 and fast > 8, (fast, slow); await p.p.click('#dMid'); assert 'DFA power' in await name()
+    await p.end(); r = await p.rows(); assert r[100]['sensitivity'] == '3' and r[-1]['sensitivity'] == '1' and len({len(x) for x in r}) == 1; await reopen(p); await p.p.click('#opts summary'); assert await p.p.input_value('#oSens') == '0', 'not remembered'; return p
+@test
+async def sensitivity_only_where_it_matters(b):
+    p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(10, strapOnly=True); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName') and '⇄' not in await p.text('dName'); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert 'DFA goal' in await p.text('dName'); await p.p.click('#dMid'); await p.p.click('#dDown'); assert await p.text('dVal') == 'Calm' and 'sensitivity' in await p.text('dName'); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName'); return p
+
 # ---- never lose a ride by accident ----
 async def reopen(p): await p.p.goto('https://app.test/')
 async def kept(p): return await p.js("(() => { const k = JSON.parse(localStorage.getItem('dfaride.ride8') || 'null'); let n = 0; if (k) for (let i = 0; i < k.chunk; i++) n += JSON.parse(localStorage.getItem('dfaride.rows.' + i) || '[]').length; return n; })()")
