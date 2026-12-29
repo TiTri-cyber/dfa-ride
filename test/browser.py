@@ -154,6 +154,30 @@ async def heart_rate_loss_counts_on_across_stops(b):
         if not auto: await p.c.close()
     p2 = p; p = await Page().open(b); await p2.c.close(); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.js('window.__nohr = true'); await p.ride(100); await p.ride(25, cad=0); assert await paused(p), 'no pause while standing'; return p
 @test
+async def restart_without_fresh_heart_rate_stays_flat(b):
+    """Found by the reviewer: stop, lose the strap, pedal again. The bike got half the watts although heart rate was old"""
+    for auto in (True, False):
+        for old in (3, 13):
+            p = await Page().open(b); await p.option('oAuto', auto); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0); assert await p.asked() == 'flat'
+            await p.js('window.__nohr = true'); await p.ride(old, cad=0)
+            for n in range(12):
+                await p.ride(1); assert await p.asked() == 'flat', f'auto-pause {auto}, heart rate {old} s old: {await p.asked()} W after {n + 1} s'
+            assert 'flat-road' in await p.text('warn'), await p.text('warn')
+            await p.p.click('#skip'); await p.wait(); await p.ride(2); assert await p.asked() == 'flat', 'a new step got around it'
+            await p.js('window.__nohr = false'); await p.ride(2); y = await p.asked(); assert y != 'flat' and y <= 90, f'no soft start from flat: {y}'; await p.ride(30); z = await p.asked(); assert z >= 90 and z >= y, (y, z); await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.js('window.__nohr = true'); await p.ride(2); await p.p.click('#pause'); await p.wait(); await p.ride(8, cad=0); await p.p.click('#pause'); await p.wait(); await p.ride(8); assert await p.asked() == 'flat', 'Resume alone gives watts without heart rate'; await p.c.close()
+    p = await Page().open(b); await p.js('window.__nohr = true'); await p.start(STEADY); await p.ride(10); assert await p.asked() in ('flat', None), 'watts at the start without heart rate'; return p
+@test
+async def heart_rate_lost_during_a_stop_pauses(b):
+    """Found by the reviewer: with auto-pause on, a strap lost during the stop never led to the two-minute pause"""
+    for auto in (True, False):
+        p = await Page().open(b); await p.option('oAuto', auto); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0); await p.js('window.__nohr = true'); await p.ride(105, cad=0); assert not await paused(p), 'too early'
+        await p.js('window.__nohr = false'); await p.ride(3, cad=0); await p.js('window.__nohr = true'); await p.ride(105, cad=0); assert not await paused(p), 'the count did not restart when the strap came back'
+        await p.ride(20, cad=0); assert await paused(p) and 'No heart rate' in await p.text('why'), f'auto-pause {auto}: no pause'
+        await p.js('window.__nohr = false'); await p.ride(10); assert await paused(p) and await p.asked() == 'flat', 'went on without Resume'; await p.p.click('#pause'); await p.wait(); await p.ride(30); assert not await paused(p) and await p.asked() != 'flat'
+        if auto: await p.c.close()
+    return p
+@test
 async def auto_pause_off_safety_pauses_stay(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(10, cad=0)
     await p.js('window.__away = true; __dev.t.gatt.disconnect()'); await p.ride(3, cad=0); assert await paused(p); e = await p.text('nE'); await p.js('window.__away = false'); await p.wait(9000); await p.ride(10); assert await paused(p) and await p.text('nE') == e, 'went on by itself after losing the trainer'; assert 'The trainer is back' in await p.text('why'), await p.text('why')

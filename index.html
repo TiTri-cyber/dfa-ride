@@ -399,12 +399,13 @@ function drive(guard, controller, x) {
 }
 /* What to send for approved watts: {watts}, or {flat: true} when the trainer can't go that low. Its minimum never raises a target,
    except in the first seconds of riding, when only the soft start is under it. */
-/* hold: drive() saw no good signal. Then neither the soft start nor a recovering cadence may raise what was sent last. */
+/* hold: drive() saw no good signal. Then neither the soft start nor a recovering cadence may raise what was sent last, and a bike
+   in flat-road mode, or one that was sent nothing yet, stays in flat-road mode. */
 function deliver(w, cadence, since, bike, hold, last) {
   const soft = erg(w, cadence, since), d = soft >= bike.min ? { watts: Math.min(bike.max, soft) }
     : w >= bike.min && cadence != null && cadence >= 50 ? { watts: Math.min(bike.max, bike.min) } : { flat: true };
-  if (!hold || !last || d.flat) return d;
-  return last.flat ? { flat: true } : { watts: Math.min(d.watts, last.watts) };
+  if (!hold || d.flat) return d;
+  return !last || last.flat ? { flat: true } : { watts: Math.min(d.watts, last.watts) };
 }
 /* The heart rate limit after a hard interval comes down to the easy one over three minutes */
 const FADE_S = 180;
@@ -773,7 +774,7 @@ async function begin(from) {
     $('go').disabled = true; await free(); sending = true; armed = true; const ok = await takeControl(); sending = false; $('go').disabled = false;
     if (!ok) { armed = false; return say(`The trainer did not hand over control. ${trainerError} Close TrainerDay and other trainer apps, then try again.`); }
   }
-  R = { s, steps: from ? from.steps : steps(s), i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? 'Ride restored.' : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, unsure: 0, warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, noHr: 0 };
+  R = { s, steps: from ? from.steps : steps(s), i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? 'Ride restored.' : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, unsure: 0, warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, hrAt: Date.now() };
   R.mark = R.data.length; $('card').hidden = true;
   $('optRide').append($('opts'));
   if (from) { R.c.watts = from.watts; R.g.cap = from.cap ?? Infinity; } else dropRide(); closeAsk(); R.c.reset(R.rode); live.rr = []; live.sec = []; wantCmd = null; trainerError = ''; editor(false); $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
@@ -830,6 +831,9 @@ function second() {
   if (pw != null) live.p3.push(pw); else live.p3 = []; while (live.p3.length > opt.smooth) live.p3.shift();
   if (!awake && !document.hidden && Date.now() % 10000 < 1000) wake();
   if (!watch && !demo && !dev.t.on && R.el) hold('The trainer connection was lost. Wait until it is back, then tap Resume.');
+  // Heart rate gone for two minutes pauses the ride, also while standing still. By the clock, not by seconds ridden
+  if (hr != null) R.hrAt = Date.now(); const gone = Math.round((Date.now() - R.hrAt) / 1000);
+  if (!watch && R.el && !R.held && gone >= GONE_PAUSE) return hold('No heart rate for two minutes. Check the strap, then tap Resume.');
   // No power also means stopped, because a trainer can go on reporting cadence for a while. After such a stop, wait for
   // the cadence to drop or for real power before riding on, or the ride would start again by itself.
   if (cad == null || cad <= 25 || (pw ?? 0) >= 5) R.linger = false; else if (R.riding && pw != null) R.linger = true;
@@ -838,12 +842,12 @@ function second() {
   if (!R.riding && pedal && !R.held) {
     const away = R.stopAt ? (Date.now() - R.stopAt) / 1000 : 0; R.stopAt = null;
     if (R.back) R.back.from = R.data.length; if (away > 30 && !watch && opt.brk) backFromBreak(away);
-    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.unsure = 0; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = R.noHr || 0; live.rr = []; live.sec = []; }
+    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.unsure = 0; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; live.rr = []; live.sec = []; }
   if (R.riding && R.idle >= 3) { R.riding = false; R.heavy = 0; if (R.el) R.stopAt ??= Date.now() - 3000; withdraw(); }
   if (!R.riding) {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
-    R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) release(); if (clockRuns()) return standing(watch, pw, cad, hr); if (hr != null) R.noHr = 0; live.sec = []; return; }
-  R.wasStopped = false; R.noHr = hr == null ? (R.noHr || 0) + 1 : 0;   // one count for riding and standing: only heart rate or Resume ends it
+    R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) release(); if (clockRuns()) return standing(watch, pw, cad, hr); live.sec = []; return; }
+  R.wasStopped = false;
   if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; }
   const s = R.steps[R.i], want = goalWatts(); let w = null, sentW = null, g = {};
   if (!watch) {
@@ -882,7 +886,7 @@ function second() {
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
   if (!watch) {
     const d = R.flat ? { flat: true } : deliver(w, cad, R.ramp, bike, g.hold, R.sent); R.sent = d; if (!g.hold) R.ramp++; sentW = d.flat ? null : d.watts;
-    if (d.flat) { release(); if (!R.flat && w < bike.min) R.warn ||= `The bike can't go below ${bike.min} W, so it is in flat-road mode.`; } else power(sentW);
+    if (d.flat) { release(); if (!R.flat && w < bike.min) R.warn ||= `The bike can't go below ${bike.min} W, so it is in flat-road mode.`; else if (!R.flat && g.hold) R.warn ||= hr == null || stale ? 'No fresh heart rate yet, so the bike stays in flat-road mode.' : cad == null ? 'No cadence yet, so the bike stays in flat-road mode.' : 'Heart rate is over your limit, so the bike stays in flat-road mode.'; } else power(sentW);
   }
   const k = R.dfa?.kinds;
   R.data.push([R.el, w, pw, cad, hr, R.dfa ? +R.dfa.alpha.toFixed(3) : null, R.dfa ? +(R.dfa.artifacts * 100).toFixed(1) : null, s.dfa || watch ? 1 : 0,
@@ -894,7 +898,6 @@ function second() {
 function standing(watch, pw, cad, hr) {
   if (!watch) {
     R.unsure = confirmed() ? 0 : R.unsure + 1; if (R.unsure >= 20) return deaf();
-    R.noHr = hr == null ? (R.noHr || 0) + 1 : 0; if (R.noHr >= GONE_PAUSE) return hold('No heart rate for two minutes. Check the strap, then tap Resume.');
   }
   R.data.push([R.el, null, pw, cad, hr, null, null, 0, null, null, watch ? null : conf.watts, R.i + 1, null, Date.now(), 'Not pedaling. The clock keeps running.', live.sec.join(' '), watch ? null : written, 1]);
   advance();
@@ -1096,7 +1099,7 @@ $('pause').onclick = async () => {
     $('pause').disabled = true; await free(); sending = true; const ok = await takeControl(); sending = false; $('pause').disabled = false;
     if (!ok) { R.why = `The trainer did not hand over control. ${trainerError}`; return draw(); }
   }
-  R.held = false; R.idle = 0; R.linger = false; R.noHr = 0; draw();
+  R.held = false; R.idle = 0; R.linger = false; R.hrAt = Date.now(); draw();
 }; skipper($('skip'), () => { if (R.i + 1 < R.steps.length) nextStep(); }); skipper($('back'), prevStep); skipper($('cool'), coolDown);
 
 /* ---- settings during the ride ---- */
