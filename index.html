@@ -1041,7 +1041,7 @@ async function begin(from) {
   R.c.sens = opt.sens; if (R.coach) R.coach.sens = opt.sens;
   if (demo || watch) hear(begun);
   R.mark = R.data.length; $('card').hidden = true; untell(); $('ride').classList.toggle('run', !!s.run); $('ride').classList.toggle('multi', R.steps.length > 1); $('stop').textContent = s.run ? 'End run' : 'End ride'; $('confirm').firstChild.textContent = s.run ? 'End this run?' : 'End this ride? The trainer is released.'; $('no').textContent = s.run ? 'Keep running' : 'Keep riding'; $('tC').lastElementChild.textContent = 'Cadence'; $('tP').lastElementChild.textContent = 'Your W';
-  $('optRide').append($('opts'));
+  $('optRide').append($('opts')); wording(!!s.run);   // one that is continued may not be what the setup page is set to
   if (from) { R.c.watts = from.watts; R.g.cap = from.cap ?? Infinity; } else if (!demo) dropRide(); backGuard(); closeAsk(); R.c.reset(R.rode); live.rr = []; live.sec = []; wantCmd = null; trainerError = ''; editor(false); $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
   lastSec = Math.floor(Date.now() / 1000); clearInterval(timer); timer = setInterval(poll, 250); wake(); draw(); chart();
 }
@@ -1551,7 +1551,7 @@ $('again').onclick = () => {
     if (!sureGone) { sureGone = true; $('keptNote').textContent = R.csv ? 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.' : 'This ' + sportOf(R) + ' has not been saved, and this phone could not keep a copy. Save the data now, or it is gone.'; $('again').textContent = (R.csv ? 'Yes, new ' : 'Delete it, new ') + sportOf(R); return; }
     dropRide();   // what is stored is only a part, and must not pass for the ride
   }
-  sureGone = false; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); checkTip(); showKept(); };
+  sureGone = false; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); showMode(); showKept(); };
 const COLS = 'second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr,pod_speed_mph,pod_cadence_raw,speed_advice_mph,sensitivity,events';
 function download(data, at) {
   const a = document.createElement('a'), n = COLS.split(',').length; a.href = URL.createObjectURL(new Blob([COLS + '\n' + data.map(d => Array.from({ length: n }, (_, i) => typeof d[i] === 'string' ? `"${d[i].replace(/"/g, '')}"` : d[i] ?? '').join()).join('\n')], { type: 'text/csv' }));

@@ -381,6 +381,18 @@ async def options_fit_the_sport(b):
     await p.p.click('#spBike'); await shown(p, False); return p
 
 @test
+async def options_fit_what_is_continued(b):
+    """A run continued while the setup page says Bike mode, and a ride continued while it says Treadmill mode"""
+    async def options(p, run):   # a run has no button to open them, so there only the words and the switch can be checked
+        if await p.seen('editBtn'): await p.p.click('#editBtn')
+        await p.js("document.querySelector('#opts').open = true"); assert (await p.js("document.querySelector('#optTitle').textContent"), await p.js("document.body.classList.contains('running')")) == ('Run options' if run else 'Ride options', run)
+        if not (run and await p.seen('ride')): assert await p.seen('oSmooth') and [await p.seen(i) for i in ('oFtp', 'oWatts', 'oPct', 'oAuto', 'oExtend', 'oBreak')] == [not run] * 6, (run, await p.text('opts'))
+    async def back(p): await p.p.click('#pause'); await p.wait(); await p.end(); await p.p.click('#again'); await p.wait()
+    p = await Page().open(b); await start_run(p, pod=False); await p.ride(70, strapOnly=True, hr=130); await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await options(p, True)
+    await back(p); assert await p.text('go') == 'Start ride'; await options(p, False); await p.c.close()
+    p = await Page().open(b); await p.start(STEADY, mode='monitor', trainer=False); await p.ride(70, strapOnly=True, hr=130); await reopen(p); await p.p.click('#hBtn'); await p.p.click('#spRun'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await options(p, False)
+    await back(p); assert await p.text('go') == 'Start run'; await options(p, True); return p
+@test
 async def a_run_never_talks_about_a_bike(b):
     """Every screen of a run: only words that fit running, also when an interrupted run is continued and when it is about to be erased"""
     import re
