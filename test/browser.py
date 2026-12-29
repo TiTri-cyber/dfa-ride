@@ -44,6 +44,7 @@ class Page:
         await self.wait()
     async def start(self, steps=None, mode='full', trainer=True, **fields):
         await self.option('oHold', False); await self.p.select_option('#mode', mode)
+        if await self.seen('chk'): await self.p.uncheck('#chk')
         for k, v in fields.items(): await self.p.fill('#' + k, str(v))
         if steps: await self.load(('Test', steps)); await self.p.click('#rides button')
         await self.connect(trainer); await self.p.click('#go'); await self.wait()
@@ -240,6 +241,31 @@ async def layout(b):
 @test
 async def ride_survives_a_reload(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(60); await p.ride(20, cad=0); await p.ride(20); n = secs(await p.text('nE')); await p.p.goto('https://app.test/'); assert await p.seen('resumeBtn'); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); assert await paused(p) and n - secs(await p.text('nE')) <= 10; await p.p.click('#pause'); await p.wait(); await p.ride(5); assert not await paused(p); return p
+
+# ---- bike check and recorder ----
+async def control(p, check=True, mode='lower'):
+    await p.option('oHold', False); await p.p.select_option('#mode', mode); assert await p.seen('chk'); await p.p.set_checked('#chk', check); await p.load(('Test', STEADY)); await p.p.click('#rides button'); await p.connect(); await p.p.click('#go'); await p.wait(); assert await p.seen('ride'), await p.text('msg')
+@test
+async def bike_check_then_workout(b):
+    p = await Page().open(b); await control(p); await p.ride(3); assert 'Pedal easily' in await p.text('tell') and '1 of 6' in await p.text('tell'); await p.shot('check'); await p.ride(20); assert await p.asked() == 80, await p.asked(); await p.ride(45); assert await p.asked() == 110
+    await p.ride(56); assert 'Stop pedaling' in await p.text('tell'), await p.text('tell'); await p.ride(10, cad=0); assert await p.asked() == 'flat'; await p.ride(48); assert 'Tap Pause' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); await p.wait(); await p.ride(5); await p.p.click('#pause'); await p.wait(); await p.ride(47); assert 'Bluetooth off' in await p.text('tell'), await p.text('tell')
+    await p.js("() => { __away = true; __dev.t.gatt.disconnect(); }"); await p.ride(8); assert await paused(p); await p.js("() => { __away = false }"); await p.wait(9000); n = await p.js("__cmds.filter(c => c[0] === 5).length"); await p.ride(5); assert n == await p.js("__cmds.filter(c => c[0] === 5).length"), 'watts before Resume'; await p.p.click('#pause'); await p.wait(); await p.ride(80); assert '6 of 6' in await p.text('tell'), await p.text('tell'); await p.ride(50)
+    t = (await p.text('tell')).replace('\n', ' '); assert 'Bike check fine' in t and 'Not tried' not in t, t; assert 'Warm-up' in await p.text('stepName') and not await paused(p); await p.shot('check-fine'); await p.ride(20); await p.end(); await p.wait(3000); t = await p.text('report'); assert 'commands confirmed' in t and 'Connection lost: trainer 1 time' in t and 'follows the watts: fine' in t, t; await p.shot('report')
+    r = await p.rows(); e = ' | '.join(x['events'] for x in r if x['events']); assert all(x in e for x in ('start lower', 'cmd 80W ok', 'cmd flat ok', 'stopped pedaling', 'pause: You paused', 'resume', 'trainer lost', 'trainer back', 'cmd stop ok', 'end state')), e[-900:]; assert 'Pretend' not in e, 'a device name in the file'; assert len({len(x) for x in r}) == 1
+    await p.p.click('#again'); assert 'all fine' in await p.text('chkText') and not await p.p.is_checked('#chk'); await reopen(p); await p.p.select_option('#mode', 'full'); assert not await p.p.is_checked('#chk'), 'comes back after it passed'; return p
+@test
+async def bike_check_stops_on_a_problem(b):
+    p = await Page().open(b); await control(p); await p.ride(63, extra=30); await p.ride(60, extra=30)
+    for _ in range(4): await p.p.click('#skip'); await p.wait()
+    await p.wait(); assert await paused(p) and 'follows the watts' in await p.text('why'), await p.text('why'); n = await p.js("__cmds.filter(c => c[0] === 5).length"); await p.ride(5); assert n == await p.js("__cmds.filter(c => c[0] === 5).length"); await p.shot('check-bad'); await p.p.click('#pause'); await p.wait(); await p.ride(10); assert not await paused(p) and 'Warm-up' in await p.text('stepName'); await reopen(p); await p.p.select_option('#mode', 'lower'); assert await p.p.is_checked('#chk') and 'problem found' in await p.text('chkText'), 'off although the bike failed'; return p
+@test
+async def bike_check_only_where_it_belongs(b):
+    p = await Page().open(b); assert not await p.seen('chk'); await p.p.select_option('#mode', 'run'); assert not await p.seen('chk'); await p.p.select_option('#mode', 'lower'); assert await p.p.is_checked('#chk'), 'not on by default'; await control(p, check=False); await p.ride(3); assert not await p.seen('tell') and '1 of 2' in await p.text('stepName'); return p
+@test
+async def pause_that_ends_the_ride_is_recorded(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(40); await p.p.click('#pause'); await p.wait(); await reopen(p)
+    async with p.p.expect_download() as d: await p.p.click('#keptCsv')
+    t = open(await (await d.value).path()).read(); assert 'pause: You paused' in t and 'page left' in t, t[-400:]; return p
 
 # ---- sensitivity ----
 @test
