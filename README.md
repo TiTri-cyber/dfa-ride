@@ -11,3 +11,4 @@ Both exit with 1 when something fails.
 
 Heartbeat repair and Bluetooth formats are adapted from [Kurbelwerk](https://github.com/auckenth/kurbelwerk), MIT License. The notice is in `index.html`.
 - CORE body temperature (optional) is shown and recorded only; the app never writes to the sensor and never uses it for the power. The data format follows the specification at https://github.com/CoreBodyTemp/CoreBodyTemp.
+- Treadmill run: the app says when to change the belt speed and controls nothing. A Stryd foot pod is optional and is only read, as a standard Bluetooth power meter (0x1818) and running sensor (0x1814).
