@@ -38,6 +38,7 @@ p{margin:8px 0}.soft{color:var(--soft);font-size:15px}
 button,input,select{font:inherit;color:inherit}
 button{min-height:50px;border:0;border-radius:10px;background:var(--idle);padding:8px 16px;font-weight:650;cursor:pointer}
 button:disabled{opacity:.45}button.main{background:var(--go);color:#101418;width:100%;font-size:20px;min-height:60px}
+#sport{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}#sport button{min-height:64px;font-size:19px;padding:8px;border:2px solid var(--line);background:var(--card);color:var(--soft)}#sport button[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#101418}
 button.quiet{background:none;text-decoration:underline;padding:8px 0}
 :focus-visible{outline:3px solid #7cb7ff;outline-offset:2px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>button{flex:1}
@@ -98,6 +99,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 
 <section id="setup"><main>
 <h1>DFA Ride</h1>
+<div id="sport" role="group" aria-label="Bike or treadmill"><button id="spBike" type="button" aria-pressed="true">Bike mode</button><button id="spRun" type="button" aria-pressed="false">Treadmill mode</button></div>
 <div id="msg" role="status"></div>
 <div id="resume" hidden><p class="soft" id="keptText"></p><button class="main" id="resumeBtn">Continue the last ride</button><div class="row"><button id="keptCsv">Save CSV</button><button id="discardBtn">Discard it</button></div></div>
 
@@ -105,11 +107,11 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <div class="dev"><div><b>Heart rate strap</b><span id="hState">Not connected</span></div><button id="hBtn">Connect</button></div>
 <div class="dev runOnly"><div><b>Stryd foot pod</b><span id="sState">Not connected</span></div><button id="sBtn">Connect</button></div>
 <div class="dev"><div><b>CORE body temperature</b><span id="cState">Not connected</span></div><button id="cBtn">Connect</button></div>
-<p class="soft">Optional. Shown and recorded only. It never changes the power.</p>
+<p class="soft">Optional. Shown and recorded only. It never changes the <span id="coreText">power</span>.</p>
 
-<h2>What the app may do</h2>
-<label for="mode" class="soft">Mode</label>
-<select id="mode" style="display:block;width:100%;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:18px"><option value="monitor">Watch only: send nothing</option><option value="lower">Only lower the power</option><option value="full">Raise and lower the power</option><option value="run">Treadmill run: speed alerts</option></select>
+<h2 id="mayDo">What the app may do</h2>
+<label for="mode" class="soft bikeOnly">Mode</label>
+<select id="mode" class="bikeOnly" style="display:block;width:100%;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:18px"><option value="monitor">Watch only: send nothing</option><option value="lower">Only lower the power</option><option value="full">Raise and lower the power</option></select>
 <p class="soft" id="modeHelp"></p>
 <div id="chkBox" class="bikeOnly"><label class="check"><input type="checkbox" id="chk"> Start with a bike check, about 6 minutes</label><p class="soft" id="chkText"></p></div>
 <h2>DFA control</h2>
@@ -143,23 +145,23 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 </div>
 <div id="planned" hidden><p><b id="pName"></b></p><p class="soft" id="pHelp"></p><ol class="steps" id="pSteps"></ol><button class="quiet" id="clearPlan"></button></div>
 
-<div id="optHome"><details id="opts"><summary style="min-height:48px;padding:12px 0;cursor:pointer">Ride options</summary>
+<div id="optHome"><details id="opts"><summary style="min-height:48px;padding:12px 0;cursor:pointer" id="optTitle">Ride options</summary>
 <div class="grid">
-<label>FTP (W), for zones<input type="number" id="oFtp" step="1" min="80" max="500"></label>
+<label class="bikeOnly">FTP (W), for zones<input type="number" id="oFtp" step="1" min="80" max="500"></label>
 <label>Power smoothing<select id="oSmooth"><option value="1">1 second</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
-<label>Watts per tap<input type="number" id="oWatts" step="1" min="1" max="20"></label>
-<label>Intensity % per tap<input type="number" id="oPct" step="1" min="1" max="10"></label>
+<label class="bikeOnly">Watts per tap<input type="number" id="oWatts" step="1" min="1" max="20"></label>
+<label class="bikeOnly">Intensity % per tap<input type="number" id="oPct" step="1" min="1" max="10"></label>
 <label>DFA sensitivity<select id="oSens"><option value="0">Very calm</option><option value="1">Calm</option><option value="2">Normal</option><option value="3">Quick</option><option value="4">Very quick</option></select></label>
 <label>Temperature<select id="oUnit"><option value="C">°C</option><option value="F">°F</option></select></label>
 <label>Beeps<select id="oBeep"><option value="0">Off</option><option value="1">Quiet</option><option value="2">Loud</option></select></label>
 <label>&nbsp;<button id="tryBeep" type="button" style="width:100%;margin-top:4px">Test beep</button></label>
 </div>
-<label class="check"><input type="checkbox" id="oAuto"> Auto-pause when I stop pedaling</label>
+<label class="check bikeOnly"><input type="checkbox" id="oAuto"> Auto-pause when I stop pedaling</label>
 <label class="check"><input type="checkbox" id="oBuzz"> Vibrate</label>
-<label class="check"><input type="checkbox" id="oVoice"> Say the treadmill advice out loud</label>
+<label class="check"><input type="checkbox" id="oVoice"> <span id="voiceText"></span></label>
 <label class="check"><input type="checkbox" id="oHold"> Hold Back and Next to skip</label>
-<label class="check"><input type="checkbox" id="oExtend"> Keep riding when the last step ends</label>
-<label class="check"><input type="checkbox" id="oBreak"> Hold my watts in ERG after a break of over 30 seconds</label>
+<label class="check bikeOnly"><input type="checkbox" id="oExtend"> Keep riding when the last step ends</label>
+<label class="check bikeOnly"><input type="checkbox" id="oBreak"> Hold my watts in ERG after a break of over 30 seconds</label>
 </details></div>
 
 <details id="icu"><summary style="min-height:48px;padding:12px 0;cursor:pointer">Load a workout from Intervals.icu</summary>
@@ -171,9 +173,9 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 
 <p style="margin-top:22px"><button class="main" id="go">Start ride</button></p>
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
-<p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
+<p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 14.1</p>
+<p class="soft">Version 15</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -742,13 +744,23 @@ const saved = { ...DEF, ...store.get('settings4') };
 FIELDS.forEach(f => { $(f).value = saved[f]; });
 if (store.get('key')) { $('key').value = store.get('key'); $('remember').checked = true; }
 const HELP = { monitor: 'Use this next to TrainerDay to compare DFA with your watch. Connect only the strap here.', lower: 'Follows the plan and cuts power when DFA or heart rate says so. After a cut it asks before going back up.', full: 'Raises the power in small steps too. Use it after the other two have gone well.', run: 'Keep the phone where you can see or hear it. It shows speed, power and cadence from Stryd, and works without Stryd too.' };
-let ridesFor = false; const runMode = () => $('mode').value === 'run';   // ridesFor: is the list on the screen one of runs?
+let ridesFor = false; let treadmill = false; const runMode = () => treadmill, modeNow = () => treadmill ? 'run' : $('mode').value;   // ridesFor: is the list on the screen one of runs?
 const checkTip = () => { const c = store.get('bikecheck'); $('chkBox').hidden = $('mode').value === 'monitor' || runMode(); $('chkText').textContent = `Very easy power, before your workout. ${c ? `Last check ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${c.bad ? 'problem found' : c.skipped ? 'no problem found, but not complete' : 'all fine'}.` : 'Not done yet on this phone, so it is switched on. Once everything is fine, it switches itself off.'}`; };
 { const c = store.get('bikecheck'); $('chk').checked = !c || !!c.bad || !!c.skipped; }   // on until the bike has passed once
-const showMode = () => { checkTip(); const run = $('mode').value === 'run'; $('modeHelp').textContent = HELP[$('mode').value]; document.body.classList.toggle('running', run); $('go').textContent = run ? 'Start run' : 'Start ride'; };
+/* Only what matters for this sport, in its own words */
+const wording = run => {
+  document.body.classList.toggle('running', run); $('optTitle').textContent = run ? 'Run options' : 'Ride options'; $('voiceText').textContent = run ? 'Say the speed advice out loud' : 'Say the bike check out loud';
+  $('mayDo').textContent = run ? 'How it works' : 'What the app may do'; $('coreText').textContent = run ? 'speed advice' : 'power';
+  $('keepOpen').textContent = run ? 'Keep this page open and in front for the whole run. Record the run on your watch as usual.' : 'Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.';
+};
+const sportOf = k => k?.s?.run ? 'run' : 'ride';   // the word for a ride or run that is going, or kept on this phone
+const showMode = () => { checkTip(); const run = runMode(); $('spBike').setAttribute('aria-pressed', !run); $('spRun').setAttribute('aria-pressed', run); $('modeHelp').textContent = HELP[modeNow()]; wording(run); $('go').textContent = run ? 'Start run' : 'Start ride'; };
 const modeChanged = () => { showMode(); heartTip(); if (!!plan?.run !== runMode() || $('rides').children.length && ridesFor !== runMode()) { plan = null; $('rides').replaceChildren(); showPlan(); say(); } else if (runMode()) say(); else if (plan) say(planNotes()); };
 $('mode').value = 'monitor';   // every session starts here on purpose, whatever was used last
  $('mode').onchange = modeChanged; showMode();
+/* Bike or treadmill. Back to the bike always starts at Watch only again */
+const pickSport = run => { if (run === treadmill) return; treadmill = run; $('mode').value = 'monitor'; modeChanged(); };
+$('spBike').onclick = () => pickSport(false); $('spRun').onclick = () => pickSport(true);
 const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, voice: true, sens: 2, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
 for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto', voice: 'oVoice', sens: 'oSens', unit: 'oUnit' })) {
   const el = $(id), tick = el.type === 'checkbox'; if (tick) el.checked = opt[k]; else el.value = opt[k];
@@ -908,7 +920,7 @@ const settings = () => {
   if (s.start < s.min || s.start > s.max) { say('The start power must be between the lowest and highest power.'); return null; }
   if (s.abs < s.max) { say('The power limit for every step must be at least the highest DFA power.'); return null; }
   if (s.hrhard < s.hrcap) { say('The hard heart rate limit must be at least the easy one.'); return null; }
-  s.run = $('mode').value === 'run'; s.mode = s.run ? 'monitor' : $('mode').value;   // a run is Watch only in every way that matters for the trainer
+  s.run = runMode(); s.mode = s.run ? 'monitor' : $('mode').value;   // a run is Watch only in every way that matters for the trainer
   if (s.floor >= s.target) { say('The "never stay below" number must be under the DFA target.'); return null; }
   s.check = !s.run && s.mode !== 'monitor' && $('chk').checked;
   if (s.run && s.runHard < s.runHr) { say('The hard heart rate limit must be at least the easy one.'); return null; }
@@ -1011,12 +1023,12 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { if (R && !R.over) { hear('page left'); lastWords(); keep(); } });
 /* One press on Back does nothing during a ride. Chrome may let a second one through, and then asks first */
 const backGuard = () => { if (!history.state?.ride) history.pushState({ ride: 1 }, ''); };
-addEventListener('popstate', () => { if (!R || R.over) return; backGuard(); const c = $('card'); c.textContent = 'The phone’s own Back does nothing during a ride. To stop, scroll down to ' + $('stop').textContent + '.'; c.hidden = false; clearTimeout(closeStep.timer); closeStep.timer = setTimeout(() => { c.hidden = true; }, 6000); });
+addEventListener('popstate', () => { if (!R || R.over) return; backGuard(); const c = $('card'); c.textContent = 'The phone’s own Back does nothing during a ' + sportOf(R) + '. To stop, scroll down to ' + $('stop').textContent + '.'; c.hidden = false; clearTimeout(closeStep.timer); closeStep.timer = setTimeout(() => { c.hidden = true; }, 6000); });
 addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); });
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 14.1`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1025,11 +1037,11 @@ async function begin(from) {
     $('go').disabled = true; await free(); sending = true; armed = true; const ok = await takeControl(); sending = false; $('go').disabled = false; opening = false;
     if (!ok) { armed = false; return say(`The trainer did not hand over control. ${trainerError} Close TrainerDay and other trainer apps, then try again.`); }
   }
-  R = { s, steps: from ? from.steps : [...check, ...steps(s)], i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? 'Ride restored.' : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, part: from?.part ?? 0, redo: false, free: 0, okAt: Date.now(), warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, checked: from?.checked, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, hrAt: Date.now(), coach: s.run ? new Coach(from?.el ?? 0) : null };
+  R = { s, steps: from ? from.steps : [...check, ...steps(s)], i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? `${from.s.run ? 'Run' : 'Ride'} restored.` : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, part: from?.part ?? 0, redo: false, free: 0, okAt: Date.now(), warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, checked: from?.checked, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, hrAt: Date.now(), coach: s.run ? new Coach(from?.el ?? 0) : null };
   R.c.sens = opt.sens; if (R.coach) R.coach.sens = opt.sens;
   if (demo || watch) hear(begun);
   R.mark = R.data.length; $('card').hidden = true; untell(); $('ride').classList.toggle('run', !!s.run); $('ride').classList.toggle('multi', R.steps.length > 1); $('stop').textContent = s.run ? 'End run' : 'End ride'; $('confirm').firstChild.textContent = s.run ? 'End this run?' : 'End this ride? The trainer is released.'; $('no').textContent = s.run ? 'Keep running' : 'Keep riding'; $('tC').lastElementChild.textContent = 'Cadence'; $('tP').lastElementChild.textContent = 'Your W';
-  $('optRide').append($('opts'));
+  $('optRide').append($('opts')); wording(!!s.run);   // one that is continued may not be what the setup page is set to
   if (from) { R.c.watts = from.watts; R.g.cap = from.cap ?? Infinity; } else if (!demo) dropRide(); backGuard(); closeAsk(); R.c.reset(R.rode); live.rr = []; live.sec = []; wantCmd = null; trainerError = ''; editor(false); $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
   lastSec = Math.floor(Date.now() / 1000); clearInterval(timer); timer = setInterval(poll, 250); wake(); draw(); chart();
 }
@@ -1038,7 +1050,7 @@ const clockRuns = () => !opt.auto && R.el > 0 && !R.held;
 function poll() {
   if (!R || R.over) return; const now = Math.floor(Date.now() / 1000), n = now - lastSec; if (n <= 0) return; lastSec = now;
   if (n > 5) hear(`page stood still ${n}s`);
-  if (n > 5 && (R.riding || clockRuns()) && !R.held) { if (!watching()) hold('The phone stopped the app for a while, so it paused.', n); else note(`The page stood still for ${n} s. The ride clock did not count that time`); }
+  if (n > 5 && (R.riding || clockRuns()) && !R.held) { if (!watching()) hold('The phone stopped the app for a while, so it paused.', n); else note(`The page stood still for ${n} s. The clock did not count that time`); }
   for (let i = 0; i < (n <= 5 ? n : 1); i++) second(); draw(); if (R && !R.over && (zoom === 0 || R.el % 5 === 0)) chart();
 }
 /* The watts of a step that doesn't follow DFA: a value set by hand, or the plan times the intensity */
@@ -1245,9 +1257,9 @@ function draw() {
   $('gNow').hidden = a == null || !!bad; if (a != null) $('gNow').style.left = spot(a); $('gAvg').hidden = !seen.length; if (seen.length) $('gAvg').style.left = spot(mean(seen.map(d => d[5])));
   $('cool').disabled = s.name === 'Cool-down';
   let k = 'idle', t = s.dfa || watch ? 'Reading DFA' : R.back ? 'Settling' : s.name;
-  if (!R.riding) t = R.held ? 'Paused' : R.el ? (opt.auto ? 'Auto-paused' : 'Not pedaling') : 'Pedal to start'; else if (a != null && !bad && (s.dfa || watch)) [k, t] = a < c.floor ? ['floor', 'Under your floor'] : a < c.target - room ? ['low', 'Below target'] : a > c.target + room ? ['easy', 'Above target'] : ['on', 'On target'];
+  if (!R.riding) t = R.held ? 'Paused' : R.s.run ? 'Get ready' : R.el ? (opt.auto ? 'Auto-paused' : 'Not pedaling') : 'Pedal to start'; else if (a != null && !bad && (s.dfa || watch)) [k, t] = a < c.floor ? ['floor', 'Under your floor'] : a < c.target - room ? ['low', 'Below target'] : a > c.target + room ? ['easy', 'Above target'] : ['on', 'On target'];
   $('field').style.background = `var(--${k})`; $('state').textContent = k === 'idle' ? t : `DFA · ${t}`;
-  $('why').textContent = !R.riding ? (R.held ? `${R.why} Tap Resume to go on.`.replace(/(tap Resume\.) Tap Resume to go on\./, '$1') : R.el ? (opt.auto ? 'Start pedaling to carry on.' : 'The clock keeps running.') : 'The ride starts when you turn the pedals.') + (watch ? '' : conf.key === 'free' ? ' The bike acknowledged flat-road mode.' : dev.t.on ? ' Flat-road mode requested, not acknowledged yet.' : ' The bike may keep its last resistance.') : s.dfa || watch ? c.text : R.busy || (R.back ? `Holding ${s.fixed} W after your break. ${R.back.text || ''}` : '') || `${s.name}: ${s.fixed != null ? `holding ${s.fixed} W` : R.pct !== 100 ? `plan at ${R.pct}%` : 'planned power'}. DFA does not steer this step.`;
+  $('why').textContent = !R.riding ? (R.held ? `${R.why} Tap Resume to go on.`.replace(/(tap Resume\.) Tap Resume to go on\./, '$1') : R.s.run ? 'The run starts in a second.' : R.el ? (opt.auto ? 'Start pedaling to carry on.' : 'The clock keeps running.') : 'The ride starts when you turn the pedals.') + (watch ? '' : conf.key === 'free' ? ' The bike acknowledged flat-road mode.' : dev.t.on ? ' Flat-road mode requested, not acknowledged yet.' : ' The bike may keep its last resistance.') : s.dfa || watch ? c.text : R.busy || (R.back ? `Holding ${s.fixed} W after your break. ${R.back.text || ''}` : '') || `${s.name}: ${s.fixed != null ? `holding ${s.fixed} W` : R.pct !== 100 ? `plan at ${R.pct}%` : 'planned power'}. DFA does not steer this step.`;
   const last = R.data[R.data.length - 1]; $('tLab').textContent = watch ? 'Plan W' : 'Target W'; const tw = watch ? planned(s, R.t) : R.riding && last && last[1] != null ? last[1] : goalWatts(); $('nT').textContent = tw ?? '--'; const z = tw && zoneOf(tw, opt.ftp); $('zone').textContent = z ? z[1] : ''; $('zone').style.background = z ? z[2] : 'none'; $('nP').textContent = live.p3.length ? Math.round(mean(live.p3)) : '--'; $('nH').textContent = hr ?? '--'; $('hLab').textContent = watch ? 'Heart rate' : `BPM, limit ${limitNow()}`; $('nC').textContent = cad == null ? '--' : Math.round(cad);
   if ($('heat').style.display !== (dev.c.device ? '' : 'none')) { $('heat').style.display = dev.c.device ? '' : 'none'; chart(); }
   if ($('disk').hidden === !!R.unsaved) { $('disk').hidden = !R.unsaved; $('disk').textContent = R.unsaved ? 'Not saving: the phone storage is full.' : ''; chart(); }
@@ -1419,7 +1431,7 @@ function chart() {
     + dash(ya(R.c.target), '#5fe3c2', '6 5') + dash(ya(R.c.floor), '#ffb4ab', '2 5') + label(W * .36, ya(R.c.target) - 4, '#5fe3c2', R.c.target.toFixed(2)) + label(W * .36, ya(R.c.floor) - 4, '#ffb4ab', R.c.floor.toFixed(2))
     + line(path(smooth, yp), '#ffd27a', 1.2) + line(path(d => d[4], yh), '#ff6b6b', 1.6) + line(path(d => d[6] != null && d[6] <= 3 ? d[5] : null, ya), '#ffffff', 2.4)
     + [100, 140, 180].map(h => label(W - 2, yh(h) + 4, '#ff8f8f', h, 1)).join('') + `<path d="M${f(Math.max(1, x(now)))} ${top}V${base}" stroke="#7cb7ff" stroke-width="2"/>` + ticks;
-  [...$('dots').children].forEach((d, n) => d.classList.toggle('sel', n === zoom)); $('zoom').setAttribute('aria-label', `Graph of the ride: ${ZOOM[zoom]}. Tap to zoom`);
+  [...$('dots').children].forEach((d, n) => d.classList.toggle('sel', n === zoom)); $('zoom').setAttribute('aria-label', `Graph of the ${sportOf(R)}: ${ZOOM[zoom]}. Tap to zoom`);
   // What comes after this step
   const n = R.steps[R.i + 1], box = $('nextUp'); box.replaceChildren(); if (!n) { box.textContent = 'Last step'; return; }
   if (run) { const v = document.createElement('b'), q = beltFor(n.mph); v.textContent = `${clock(n.dur)}  ${q ? `${q.toFixed(1)} mph` : n.aim || n.name}`; return box.append('Next ', v); }
@@ -1439,7 +1451,7 @@ async function shutDown() {
   line.textContent = flat && stop === 1 ? 'The bike acknowledged flat-road mode and stop.' : flat ? 'The bike acknowledged flat-road mode, but not stop.' : 'The bike did not acknowledge the end of the ride. It may keep its resistance: stop pedaling, or switch it off and on.';
 }
 /* Saves the end of the ride and says how that went. Again after the trainer's last answers, because they belong to the ride too */
-const tellKept = () => { $('keptNote').textContent = demo || !R.data.length ? '' : keep() ? 'This ride stays on this phone until you start the next one.' : 'This phone could not keep a copy. Save the data now.'; };
+const tellKept = () => { $('again').textContent = 'New ' + sportOf(R); $('keptNote').textContent = demo || !R.data.length ? '' : keep() ? `This ${sportOf(R)} stays on this phone until you start the next one.` : 'This phone could not keep a copy. Save the data now.'; };
 function finish() {
   if (!R || R.over) return; R.over = true; clearInterval(timer); closeAsk(); untell(); const mine = R; hear('end'); shutDown().then(() => { if (R === mine) { hear(`end state: ${$('endState').textContent || 'nothing to release'}`); tellKept(); showReport(); } }); try { lock?.release(); } catch {}
   const d = R.data.filter(x => x[7]), a = d.filter(x => x[5] != null && x[6] <= 3).map(x => x[5]), av = i => { const v = d.map(x => x[i]).filter(x => x != null); return v.length ? Math.round(mean(v)) : '--'; };
@@ -1467,7 +1479,8 @@ $('go').onclick = () => {
 };
 /* The app can start a download but can't see whether the file arrived. So the rider says so before the ride is erased */
 function askErase(k) {
-  $('eraseText').textContent = k.csv ? `Is the CSV of your last ride (${rideName(k)}) in your downloads? Starting a new ride erases the copy in this app.` : `Starting a new ride erases the last one (${rideName(k)}). ${k.done ? 'Its data has not been saved yet.' : 'It was not finished.'}`;
+  const now = runMode() ? 'run' : 'ride';
+  $('eraseText').textContent = k.csv ? `Is the CSV of your last ${sportOf(k)} (${rideName(k)}) in your downloads? Starting a new ${now} erases the copy in this app.` : `Starting a new ${now} erases your last ${sportOf(k)} (${rideName(k)}). ${k.done ? 'Its data has not been saved yet.' : 'It was not finished.'}`;
   $('eraseSave').textContent = k.csv ? 'Save CSV again' : 'Save CSV'; $('eraseGo').textContent = k.csv ? 'Yes, start' : 'Erase and start';
 }
 $('eraseSave').onclick = () => { saveKept(); const k = keptRide(); if (k) askErase({ ...k, csv: true }); }; $('eraseGo').onclick = () => { $('erase').hidden = true; begin(); }; $('eraseNo').onclick = () => { $('erase').hidden = true; };
@@ -1535,16 +1548,16 @@ let sureGone = false;   // the rider was told that this ride exists only in memo
 $('again').onclick = () => {
   // Leaving this screen drops the ride from memory. If the phone doesn't hold all of it, try once more, and then ask
   if (!demo && R.data.length && R.unsaved && !keep()) {
-    if (!sureGone) { sureGone = true; $('keptNote').textContent = R.csv ? 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.' : 'This ride has not been saved, and this phone could not keep a copy. Save the data now, or it is gone.'; $('again').textContent = R.csv ? 'Yes, new ride' : 'Delete it, new ride'; return; }
+    if (!sureGone) { sureGone = true; $('keptNote').textContent = R.csv ? 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.' : 'This ' + sportOf(R) + ' has not been saved, and this phone could not keep a copy. Save the data now, or it is gone.'; $('again').textContent = (R.csv ? 'Yes, new ' : 'Delete it, new ') + sportOf(R); return; }
     dropRide();   // what is stored is only a part, and must not pass for the ride
   }
-  sureGone = false; $('again').textContent = 'New ride'; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); checkTip(); showKept(); };
+  sureGone = false; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); showMode(); showKept(); };
 const COLS = 'second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr,pod_speed_mph,pod_cadence_raw,speed_advice_mph,sensitivity,events';
 function download(data, at) {
   const a = document.createElement('a'), n = COLS.split(',').length; a.href = URL.createObjectURL(new Blob([COLS + '\n' + data.map(d => Array.from({ length: n }, (_, i) => typeof d[i] === 'string' ? `"${d[i].replace(/"/g, '')}"` : d[i] ?? '').join()).join('\n')], { type: 'text/csv' }));
   a.download = `dfa-ride-${new Date(at).toLocaleDateString('sv')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
-$('csv').onclick = () => { download(R.data, Date.now()); if (demo) return; if (!R.unsaved) return markSaved(); R.csv = true; if (sureGone) { $('keptNote').textContent = 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.'; $('again').textContent = 'Yes, new ride'; } };
+$('csv').onclick = () => { download(R.data, Date.now()); if (demo) return; if (!R.unsaved) return markSaved(); R.csv = true; if (sureGone) { $('keptNote').textContent = 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.'; $('again').textContent = 'Yes, new ' + sportOf(R); } };
 /* The last ride kept on this phone, finished or not */
 function keptRide() { const k = store.get('ride8'); if (!k) return null; k.data = []; k.top ??= Infinity; k.cap ??= Infinity; for (let n = 0; n < k.chunk; n++) { const part = store.get(`rows.${n}`); if (!Array.isArray(part)) break; k.part = k.data.length; k.data.push(...part); } k.damaged = k.n != null && k.data.length !== k.n; return k; }
 const rideName = k => `${new Date(k.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(k.el)}`;
@@ -1553,8 +1566,8 @@ const saveKept = () => { const k = keptRide(); if (k) { download(k.data, k.at); 
 function showKept() {
   const k = keptRide(); $('resume').hidden = !k; $('erase').hidden = true; if (!k) return;
   const open = !k.done && !k.damaged && Date.now() - k.at < 3 * 3600e3; $('resumeBtn').hidden = !open; $('discardBtn').textContent = 'Discard it';
-  $('keptText').textContent = `Last ride: ${rideName(k)}. ${k.damaged ? `The save is damaged: only ${clock(k.data.length)} of it could be read.` : k.done ? 'It stays on this phone until you start the next one.' : open ? 'It was not finished.' : 'It was not finished, and is too long ago to continue.'}`;
-  $('resumeBtn').textContent = `Continue the last ride (${{ monitor: 'watch only', lower: 'only lowers the power', full: 'raises and lowers the power' }[k.s.run ? 'run' : k.s.mode] ?? 'treadmill run'})`;
+  $('keptText').textContent = `Last ${sportOf(k)}: ${rideName(k)}. ${k.damaged ? `The save is damaged: only ${clock(k.data.length)} of it could be read.` : k.done ? 'It stays on this phone until you start the next one.' : open ? 'It was not finished.' : 'It was not finished, and is too long ago to continue.'}`;
+  $('resumeBtn').textContent = k.s.run ? 'Continue the last run' : `Continue the last ride (${{ monitor: 'watch only', lower: 'only lowers the power', full: 'raises and lowers the power' }[k.s.mode]})`;
   $('resumeBtn').onclick = () => { openAudio(); demo = null; begin(keptRide()).then(() => { if (R) $('resume').hidden = true; }); };
 }
 $('keptCsv').onclick = saveKept;
