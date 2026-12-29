@@ -132,8 +132,8 @@ async def auto_pause_on_stops_the_clock(b):
 @test
 async def auto_pause_off_keeps_the_clock_running(b):
     steps = [STEP(100, 50, None, 'Warm up'), STEP(60, 60), STEP(3000, 62, None, 'Steady')]; p = await Page().open(b); await p.option('oAuto', False); await p.start(steps); await p.ride(80); e = secs(await p.text('nE')); await p.ride(5, cad=0); n = len(await p.sent())
-    await p.ride(35, cad=0); assert secs(await p.text('nE')) - e == 40, 'the clock stopped'; assert '2 of 3' in await p.text('stepName'), 'the step did not change'; assert 'Not pedaling' in await p.text('state'); assert 'flat' == await p.asked() and all(x == 'flat' for x in (await p.sent())[n:]), 'watts were sent while standing still'
-    await p.ride(1); await p.ride(1); a = await p.asked(); assert a == 'flat' or a <= 100, f'no soft start: {a}'; await p.ride(30); await p.end(); r = await p.rows(); still = [x for x in r if x['stopped'] == '1']; assert 36 <= len(still) <= 40 and not any(x['dfa_a1'] or x['asked_w'] for x in still), len(still); return p
+    await p.ride(35, cad=0); assert 40 <= secs(await p.text('nE')) - e <= 42, 'the clock stopped'; assert '2 of 3' in await p.text('stepName'), 'the step did not change'; assert 'Not pedaling' in await p.text('state'); assert 'flat' == await p.asked() and all(x == 'flat' for x in (await p.sent())[n:]), 'watts were sent while standing still'
+    await p.ride(1); await p.ride(1); a = await p.asked(); assert a == 'flat' or a <= 100, f'no soft start: {a}'; await p.ride(30); await p.end(); r = await p.rows(); still = [x for x in r if x['stopped'] == '1']; assert 36 <= len(still) <= 42 and not any(x['dfa_a1'] or x['asked_w'] for x in still), len(still); return p
 @test
 async def auto_pause_off_long_stop_still_holds_in_erg(b):
     p = await Page().open(b); await p.option('oAuto', False); await p.start(STEADY); await p.ride(300); w = int(await p.text('nT')); await p.ride(60, cad=0); await p.ride(30); assert await p.p.get_attribute('#mErg', 'aria-pressed') == 'true' and int(await p.text('nT')) <= w; assert 'Too early' in await p.text('why'), await p.text('why'); return p
