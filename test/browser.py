@@ -272,6 +272,16 @@ async def bike_check_doubts_a_false_release(b):
     """The bike confirms flat-road mode but goes on giving 225 W, and even the rider says it is light"""
     p = await Page().open(b); await control(p); await whole_check(p, power=225); c = await p.js("JSON.parse(localStorage.getItem('dfaride.bikecheck'))"); assert c['bad'] >= 1 and await paused(p) and '225 W' in await p.text('why'), (c, await p.text('why')); return p
 @test
+async def bike_check_doubts_a_quick_resume(b):
+    """The trainer comes back and confirms flat-road mode but gives 225 W. Resume comes before that can be judged"""
+    p = await Page().open(b); await control(p); await p.ride(135); await p.ride(10, cad=0); await p.ride(37); await p.p.click('#pause'); await p.wait(); await p.ride(6); await light(p); await p.p.click('#pause'); await p.wait(); await p.ride(50)
+    await p.js("() => { __away = true; __dev.t.gatt.disconnect(); }"); await p.ride(8); await p.js("() => { __away = false }")
+    for _ in range(90):
+        await p.wait(100)
+        if 'acknowledged flat' in await p.text('why'): break
+    await p.ride(2, power=225); await p.p.click('#pause'); await p.wait(); await p.ride(115); c = await p.js("JSON.parse(localStorage.getItem('dfaride.bikecheck'))")
+    assert [x['state'] for x in c['res'] if x['name'] == 'Lost signal waits for Resume'] == ['open'] and 'not complete' in await p.text('tell') and await p.p.is_checked('#chk'), (c, await p.text('tell')); return p
+@test
 async def bike_check_needs_the_riders_word(b):
     for answer, state in ((None, 'open'), (False, 'bad')):
         p = await Page().open(b); await control(p); await whole_check(p, answer); c = await p.js("JSON.parse(localStorage.getItem('dfaride.bikecheck'))"); assert [x['state'] for x in c['res'] if x['name'] == 'Lets go on Pause'] == [state], c

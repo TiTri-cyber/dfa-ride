@@ -173,7 +173,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run #editBtn,.run:not(
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft">Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.</p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 14</p>
+<p class="soft">Version 14.1</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -562,7 +562,7 @@ function rideReport(rows) {
 const CHECK = [
   { name: 'Check: easy', dur: 60, w: 80, say: 'Pedal easily at 80 to 90 rpm' }, { name: 'Check: more', dur: 60, w: 110, say: 'The bike should get a little harder' },
   { name: 'Check: stop', dur: 45, w: 80, say: 'Stop pedaling for 10 seconds, then go on' }, { name: 'Check: pause', dur: 45, w: 80, say: 'Tap Pause and pedal gently in an easy gear. Answer the question, then tap Resume' },
-  { name: 'Check: signal', dur: 75, w: 80, say: 'Switch Bluetooth off for 15 seconds, then on. Tap Resume when the trainer is back' }, { name: 'Check: done', dur: 45, w: 80, say: 'Pedal easily. The result comes next' }];
+  { name: 'Check: signal', dur: 75, w: 80, say: 'Switch Bluetooth off for 15 seconds, then on. When the trainer is back, pedal gently for 5 seconds, then tap Resume' }, { name: 'Check: done', dur: 45, w: 80, say: 'Pedal easily. The result comes next' }];
 /* Never over 110 W, whatever the trainer reports. null: its range leaves no room for an easy check. Where only one easy level
    fits, both parts use it, and the result says that following the watts is not certain */
 const CHECK_TOP = 110, CHECK_GAP = 25;
@@ -574,19 +574,22 @@ function checkSteps(min, max = 4000) {
 /* Did the bike let go? ev: all events, i: the one that asks for it, end: what ends the wait. Goes through the events in order, so
    only a confirmation that still holds counts. A bike that says flat road but keeps giving more than it was asked for did not let go */
 function letGo(ev, i, end) {
-  let ack = null, want = 80; const say = (state, text) => ({ state, text }), stop = ev.findIndex((e, k) => k > i && end.test(e.text)), to = stop < 0 ? ev.length : stop;
+  let ack = null, want = 80, held = true; const say = (state, text) => ({ state, text }), stop = ev.findIndex((e, k) => k > i && end.test(e.text)), to = stop < 0 ? ev.length : stop;
   for (const [k, e] of ev.slice(0, to).entries()) {
     const watts = /^send (\d+)W/.exec(e.text);
     if (k > i && watts) return say('bad', 'watts were sent before you went on');
     if (watts) want = Math.max(80, +watts[1]);
-    if (watts || /^(trainer |cmd flat (?!ok))/.test(e.text)) ack = k > i && ack != null ? ack : null; else if (/^cmd flat ok/.test(e.text)) ack ??= e.at;
+    if (watts || /^(trainer |cmd flat (?!ok))/.test(e.text)) { ack = k > i && ack != null ? ack : null; held = false; } else if (/^cmd flat ok/.test(e.text)) { ack ??= e.at; held = true; }
   }
   const at = ev[i].at, last = to < ev.length ? ev[to].at : ev[ev.length - 1].at;
   if (ack == null) return last - at < 6 ? say('open', 'too short to tell') : say('bad', 'flat-road mode was not confirmed in time');
   if (ack - at >= 6) return say('bad', 'flat-road mode was not confirmed in time');
-  const got = ev.slice(i, to).map(e => [e.at, /^free (-?\d+)W/.exec(e.text)]).filter(x => x[1] && x[0] >= ack + 2).map(x => +x[1][1]).slice(-5), w = got.length >= 3 ? Math.round(mean(got)) : null;
-  if (w != null && w > want + Math.max(15, want * .12)) return say('bad', `it confirmed flat-road mode but still gave ${w} W. A hard gear can do that too`);
-  return say('ok', `flat-road mode confirmed${w == null ? '' : `, then ${w} W`}`);
+  const got = ev.slice(i, to).map(e => [e.at, /^free (-?\d+)W/.exec(e.text)]).filter(x => x[1] && x[0] >= ack + 2).map(x => +x[1][1]).slice(-5), w = got.length ? Math.round(mean(got)) : null, much = w > want + Math.max(15, want * .12);
+  if (much && got.length >= 3) return say('bad', `it confirmed flat-road mode but still gave ${w} W. A hard gear can do that too`);
+  // Its word alone is no proof: it has to hold, and something has to be measured
+  if (!held) return say('open', 'flat-road mode was confirmed, but that did not hold');
+  if (w == null || much) return say('open', `flat-road mode confirmed, but too short to tell what the bike gave${w == null ? '' : `. The last was ${w} W`}`);
+  return say('ok', `flat-road mode confirmed, then ${w} W`);
 }
 /* rows: the lines of the check steps, first: number of the first of them. Returns [{name, state, text}]
    state: 'ok', 'bad', 'open' (tried, but it proves nothing) or 'skipped'. Only 'ok' everywhere is a pass */
@@ -1010,7 +1013,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 14`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 14.1`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
