@@ -1086,11 +1086,12 @@ function poll() {
    measurements. Silent: only the step the runner is in now is told, a few seconds later, when the late heartbeats are in */
 const LONGEST_NAP = 3600; let napping = false;
 function catchUp(n) {
-  const was = R.i, end = Date.now(); napping = true; R.dfa = null;
+  const was = R.i, end = Date.now(), beats = live.sec; napping = true; R.dfa = null;
   for (let k = n; k > 0; k--) {
     R.data.push([R.el, null, null, null, null, null, null, 0, null, null, null, R.i + 1, null, end - k * 1000, 'The page was asleep.', '', null, 0, null, null, null, null, null, null, null, null, opt.sens + 1, null]);
     R.coach.missed(); R.rode++; advance();
   }
+  live.sec = beats;   // heartbeats that came in before this: for the next line with measurements
   napping = false; if (R.i !== was) R.tellAt = R.el + 3; note(`The app was asleep for ${n} s. The clock caught up`); keep();
 }
 /* The watts of a step that doesn't follow DFA: a value set by hand, or the plan times the intensity */

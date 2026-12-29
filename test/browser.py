@@ -679,6 +679,12 @@ async def run_clock_catches_up_after_another_app(b):
     await p.end(); r = await p.rows(); assert [int(x['second']) for x in r] == list(range(len(r))), 'seconds are missing in the CSV'; nap = [x for x in r if x['status'] == 'The page was asleep.']; assert 177 <= len(nap) <= 181 and not any(x['heart_rate'] or x['dfa_a1'] or x['speed_advice_mph'] for x in nap), len(nap); assert {'2', '3'} <= {x['step'] for x in nap}
     t = [int(x['unix_ms']) for x in r]; assert all(0 <= b - a <= 3000 for a, b in zip(t, t[1:])), 'the times in the CSV jump'; return p
 @test
+async def run_late_beats_before_the_first_timer_stay_in_the_csv(b):
+    """The phone may hand over the heartbeats before the page's timer runs again"""
+    p = await Page().open(b); await start_run(p); await run(p, 150)
+    await p.js('n => __sleep(n, { strapOnly: true })', 60); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 59000).toISOString()')); sent = await p.js('__late.reduce((n, h) => n + (h.byteLength - 2) / 2, 0)'); await p.js('__wakeUp()'); await p.wait(3000); assert await p.seen('a1'), await p.text('rawLab')
+    await p.end(); r = await p.rows(); i = next(n for n, x in enumerate(r) if x['status'] == 'The page was asleep.'); kept = sum(len(x['rr_ms'].split()) for x in r[i:]); assert kept == sent, f'{kept} of {sent} late beats in the CSV'; return p
+@test
 async def run_no_old_speed_advice_after_another_app(b):
     """Readings from before the sleep are minutes old. Without the late beats there is no advice until there are enough new ones"""
     p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 580, w=0); await other_app(p, 200, (0, 200), w=0); await p.js('window.__said.length = 0')
