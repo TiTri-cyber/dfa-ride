@@ -220,30 +220,39 @@ const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
    with every box size from 4 to 16 beats. Boxes overlap, which gives the same average but a steadier number.
    Picking out and repairing bad beats is adapted from Kurbelwerk. */
 const WINDOW_MS = 120000, MAX_GAP_S = 5, LAMBDA = 500, MIN_BEATS = 80;
-/* rr: [arrival in unix seconds, RR in ms]. Null until there are two unbroken minutes. The beats must add up to the time
-   that passed; if they don't, packets were lost. Up to 2.5 s off is normal Bluetooth delay, more than that is a gap. */
-const MAX_LOST_S = 2.5;
+/* rr: [arrival in unix seconds, RR in ms]. The beats must add up to the time that passed; if they don't, packets were lost.
+   Up to 2.5 s off is normal Bluetooth delay, more than that is a gap. */
+const MAX_LOST_S = 2.5, ON_TIME_S = 1.2;
+/* Walks back from the newest beat. off: seconds the clock has more than the beats. Over 0 beats are missing, under 0 this beat came late.
+   A phone that puts the page to sleep hands over all the beats of that time at once when it wakes up. Such a silence is no gap if
+   the beats explain it: the promptest beats before and after it must be as far apart on the clock as the beats between them add up to.
+   Otherwise something is missing somewhere in that bunch, so none of it counts, and only the beats since then do.
+   Returns n: how many of the newest beats make two unbroken minutes (0 if there aren't any), got: how much there is, in ms */
+function unbroken(rr) {
+  const end = rr.length - 1; let sum = 0, n = 0, offN = 0, top = 0, got = 0, whole = true;
+  for (let i = end; i >= 0; i--) {
+    const off = rr[end][0] - rr[i][0] - sum / 1000;
+    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) {
+      let best = -Infinity, s = sum;     // the last ten seconds of beats before the silence
+      for (let j = i; j >= 0 && s - sum < 10000 && (j === i || rr[j + 1][0] - rr[j][0] <= MAX_GAP_S); j--) { best = Math.max(best, rr[end][0] - rr[j][0] - s / 1000); s += rr[j][1]; }
+      if (s - sum < 5000 || Math.abs(best - top) > ON_TIME_S) { whole = false; break; }
+    }
+    if (off > MAX_LOST_S) break;
+    sum += rr[i][1]; top = Math.max(top, off); const prompt = off >= top - ON_TIME_S; if (prompt) got = sum;
+    if (!n && sum >= WINDOW_MS) { n = end - i + 1; offN = off; }
+    if (n && prompt) break;              // else the two minutes start inside a late bunch: look on until the bunch is explained
+  }
+  // More heartbeat time than clock time, and nothing before it that explains it: up to a few seconds is a normal bunch, more is not real
+  if (!whole || (got < WINDOW_MS && offN < -MAX_GAP_S - 1)) n = 0;
+  return { n, off: offN, got: n ? WINDOW_MS : Math.min(WINDOW_MS - 1, got) };
+}
+/* The beats of the last two minutes. Null until there are two unbroken minutes */
 function recentBeats(rr) {
-  const out = [], end = rr.length - 1; let sum = 0, off = 0;
-  for (let i = end; i >= 0 && sum < WINDOW_MS; i--) {
-    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) break;
-    off = rr[end][0] - rr[i][0] - sum / 1000; if (off > MAX_LOST_S) break;
-    out.push(rr[i][1]); sum += rr[i][1];
-  }
-  // More heartbeat time than clock time: packets may arrive up to a few seconds late in a bunch, anything beyond is not real
-  if (sum < WINDOW_MS || off < -MAX_GAP_S - 1) return null;
-  out.reverse(); out.lost = off > 1.2 ? Math.round(off * 1000 / mean(out)) : 0; return out;
+  const { n, off } = unbroken(rr); if (!n) return null;
+  const out = rr.slice(-n).map(b => b[1]); out.lost = off > ON_TIME_S ? Math.round(off * 1000 / mean(out)) : 0; return out;
 }
-/* How much of the unbroken two minutes is there, in ms. Breaks off where recentBeats() does. For the countdown on the screen only */
-function collected(rr) {
-  let sum = 0; const end = rr.length - 1;
-  for (let i = end; i >= 0 && sum < WINDOW_MS; i--) {
-    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) break;
-    if (rr[end][0] - rr[i][0] - sum / 1000 > MAX_LOST_S) break;
-    sum += rr[i][1];
-  }
-  return Math.min(WINDOW_MS, sum);
-}
+/* How much of the unbroken two minutes is there, in ms. Full exactly when recentBeats() has them. For the countdown on the screen only */
+const collected = rr => unbroken(rr).got;
 /* Height of a DFA value on the graph */
 const DFA_TOP = 2, DFA_LOW = .4, dfaY = (v, top, base) => top + (DFA_TOP - Math.min(DFA_TOP, Math.max(DFA_LOW, v))) / (DFA_TOP - DFA_LOW) * (base - top);
 function repair(raw) {
@@ -789,7 +798,7 @@ let conf = { key: '', watts: null };   // the last command the trainer itself co
 const fresh = (v, at, s = 4) => Date.now() - at < s * 1000 ? v : null;
 function onHeart(h) {
   if (h.off) { live.hr = null; live.hAt = 0; live.rr = []; if (R) { R.dfa = null; R.c.clear(); } return; }   // no skin contact: nothing measured so far counts
-  if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 60) live.sec = []; if (live.rr.length > 700) live.rr.splice(0, live.rr.length - 600); }
+  if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 2400) live.sec = []; if (live.rr.length > 2500) live.rr.splice(0, live.rr.length - 2400); }   // room for the beats of a long time in another app, which come all at once
 function onBike(b) { if (b.power != null) { live.power = b.power; live.pAt = Date.now(); } if (b.cadence != null) { live.cadence = b.cadence; live.cAt = Date.now(); } }
 function showDev() {
   for (const [k, d] of Object.entries(dev)) { $(k + 'State').textContent = d.on ? d.name : d.busy ? 'Connecting…' : d.device ? 'Lost. Reconnecting…' : 'Not connected'; $(k + 'Btn').textContent = d.on ? 'Change' : 'Connect'; }
@@ -1106,7 +1115,7 @@ function second() {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
     R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) { release(); loose(pw, cad); } if (clockRuns()) return standing(watch, pw, cad, hr); live.sec = []; return; }
   R.wasStopped = false;
-  if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; }
+  if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; if (R.dfa) R.read = true; }
   const s = R.steps[R.i], want = goalWatts(); let w = null, sentW = null, g = {};
   if (!watch) {
     const lately = k => R.data.slice(R.data.length - Math.min(k, R.since));   // only since riding (again): older lines say nothing about now
@@ -1238,7 +1247,7 @@ function draw() {
   // Before the first reading: how much of the unbroken two minutes of heartbeats is there
   const beat = live.rr[live.rr.length - 1], wait = R.riding && !R.dfa, got = wait && beat && Date.now() / 1000 - beat[0] < 6 ? collected(live.rr) : 0;
   $('ring').style.display = wait ? '' : 'none'; $('a1').hidden = wait; if (wait) { $('ringText').textContent = left((WINDOW_MS - got) / 1000); $('ringArc').setAttribute('stroke-dasharray', `${got ? Math.max(1, got / WINDOW_MS * 100) : 0} 100`); $('ringArc').style.visibility = got ? '' : 'hidden'; }
-  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : 'until the first DFA reading';
+  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : `until ${R.read ? 'DFA is back' : 'the first DFA reading'}`;
   const spot = v => `${Math.min(100, Math.max(0, (v - c.target + .5) / GAUGE * 100))}%`, seen = R.data.slice(R.mark).filter(d => d[5] != null && d[6] <= 3);
   const room = R.s.run ? SENS[opt.sens].run.band : watch ? BAND : SENS[opt.sens].band;
   $('gBand').style.left = spot(c.target - room); $('gBand').style.width = `${room * 200 / GAUGE}%`; $('gFloor').style.left = spot(c.floor);

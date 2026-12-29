@@ -596,6 +596,27 @@ async def core_never_changes_the_power(b):
         out.append(await p.sent())
         if kind != 'lost': await p.c.close()
     assert out[0] == out[1], 'the test itself does not repeat'; assert out[0] == out[2] == out[3], 'the watts differ'; assert len(set(out[0])) > 5; return p
+async def ring(p): return await p.js("document.querySelector('#ringText').textContent")
+async def other_app(p, secs, lose=(0, 0), then=3):
+    """The rider opens another app for a while: no timers run, the clock and the strap go on"""
+    await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.fast_forward(secs * 1000); await p.js('l => __wakeUp(l)', list(lose)); await run(p, then)
+@test
+async def run_dfa_is_there_after_another_app(b):
+    p = await Page().open(b); await start_run(p); await run(p, 150); assert await p.seen('a1')
+    for secs in (30, 90, 200):
+        await other_app(p, secs); assert await p.seen('a1') and await p.text('a1') != '--', f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
+        await run(p, 10)
+    assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
+@test
+async def run_beats_lost_in_another_app_count_down_honestly(b):
+    p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await p.seen('a1'), left
+    assert await p.text('rawLab') == 'until DFA is back', await p.text('rawLab'); await p.shot('run-after-another-app')
+    await run(p, 60); left = secs(await ring(p)); assert 48 <= left <= 62, left
+    await run(p, 45); assert not await p.seen('a1'), 'DFA over a gap'; await run(p, 20); assert await p.seen('a1'), await ring(p); return p
+@test
+async def another_app_still_pauses_a_controlled_ride(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(200); await other_app(p, 60, then=0); assert await paused(p), 'a controlled ride went on'; await p.wait(1000); assert await p.asked() == 'flat'
+    await p.p.click('#pause'); await p.wait(); await p.ride(20); assert not await p.seen('a1'), 'beats from before the pause count'; return p
 @test
 async def core_layout(b):
     for mode in ('monitor', 'full'):
