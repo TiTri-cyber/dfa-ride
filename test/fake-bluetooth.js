@@ -35,3 +35,5 @@ window.__sec = (o = {}) => {
 window.__hide = on => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); };
 window.__sleep = (secs, o) => { __hide(true); window.__late = []; for (let i = 0; i < secs; i++) __sec(o); };
 window.__wakeUp = (lose = [0, 0]) => { __hide(false); const l = __late; window.__late = null; l.forEach((h, i) => { if (i < lose[0] || i >= lose[1]) one('2a37').oncharacteristicvaluechanged({ target: { value: h } }); }); };
+/* The hum that keeps the page awake, if it is on */
+window.__hum = null; { const p = AudioScheduledSourceNode.prototype, { start, stop } = p; p.start = function (...a) { if (this.frequency?.value === 40) __hum = this; return start.apply(this, a); }; p.stop = function (...a) { if (__hum === this) __hum = null; return stop.apply(this, a); }; }
