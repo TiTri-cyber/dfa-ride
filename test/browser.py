@@ -482,6 +482,45 @@ async def run_workout_from_intervals(b):
         await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.js('scrollTo(0, 0)'); m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, above: r('#above').bottom, dock: r('#dock').top }; })()"); assert m['over'] == 0 and max(m['chart'], m['above']) <= m['dock'] + 1, (name, m)
     assert await p.js('__cmds.length') == 0; await reopen(p); assert 'treadmill run' in await p.text('resumeBtn'); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert '6 of 6' in await p.text('stepName'); return p
 @test
+async def planned_speed_waits_for_heart_rate(b):
+    """A faster planned step begins while heart rate is over its limit, gets there right after, or is missing. A slower step is always announced"""
+    faster = lambda said: [x for x in said if 'belt to 7.6' in x]
+    for what in ('over', 'later', 'missing'):
+        p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None, runHard=160); await p.ride(110, strapOnly=True, hr=130)
+        async def go(n, hr): await p.ride(n, strapOnly=True, hr=hr)
+        if what == 'missing': await p.js('window.__nohr = true')
+        for _ in range(25):   # into step 2
+            if '2 of 6' in await p.text('stepName'): break
+            await go(1, 130 if what == 'later' else 170)
+        t = await p.text('tell')
+        if what == 'later':
+            assert '7.6 mph' in t, t; await go(2, 130); assert faster(await p.js('__said')); await go(2, 170); assert not await p.seen('tell') and 'taken back' in await p.text('log'), await p.text('tell')
+        else:
+            await p.wait(1500); assert '7.6 mph' not in t.split('\n')[0] and 'Hold your speed' in t and not faster(await p.js('__said')), (what, t, await p.js('__said')); await p.shot(f'tell-hold-{what}')
+            await p.js('window.__nohr = false'); await go(3, 130); await p.wait(1500); assert '7.6 mph' in await p.text('tell') and len(faster(await p.js('__said'))) == 1, (what, await p.text('tell'), await p.js('__said'))
+            for _ in range(70):   # the recovery is slower: told at any heart rate
+                if '3 of 6' in await p.text('stepName'): break
+                await go(1, 170)
+            await p.wait(1500); assert 'mph for' in (await p.text('tell')).replace('\n', ' ') and any('belt to 5.3' in x for x in await p.js('__said')), (await p.text('tell'), await p.js('__said'))
+        assert await p.js('__cmds.length') == 0
+        if what != 'missing': await p.c.close()
+    return p
+@test
+async def one_step_run_says_its_speed(b):
+    p = await Page().open(b); await pick_run(p, [PACE(300, 3.3, 3.5, text='Steady')]); await p.p.click('#rides button'); await start_run(p, runMin=None); await p.wait(1200); await p.ride(3, strapOnly=True, hr=120); await p.wait(1500)
+    assert 'not announced yet' not in await p.text('log'), 'the first step waits for the first heartbeat'
+    assert '7.6 mph' in await p.text('tell') and 'belt to 7.6' in (await p.js('__said'))[0], (await p.text('tell'), await p.js('__said')); return p
+@test
+async def nothing_is_spoken_after_pause_or_end(b):
+    for stop in ('#pause', 'end'):
+        p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None); assert await p.until(5, lambda: p.seen('tell'), 1, strapOnly=True, hr=120)
+        await p.js('__said.length = 0'); await p.p.click('#skip'); await p.p.click('#skip') if not await p.seen('tell') else None
+        if stop == 'end': await p.p.click('#stop'); await p.p.click('#yes')
+        else: await p.p.click(stop)
+        await p.wait(2500); assert await p.js('__said.length') == 0, (stop, await p.js('__said'))
+        if stop != 'end': await p.c.close()
+    return p
+@test
 async def run_and_bike_plans_never_mix(b):
     p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await p.p.select_option('#mode', 'full'); assert await p.text('rides') == '' and not await p.seen('planned') and await p.seen('simple'); await p.p.click('#load'); await p.p.wait_for_function("!document.querySelector('#load').disabled")
     t = await p.text('rides'); assert 'Bike day' in t and 'Intervals' not in t, t; await p.p.click('#rides button'); await p.p.select_option('#mode', 'monitor'); assert await p.seen('planned'), 'a bike plan was lost between bike modes'; await p.p.select_option('#mode', 'run'); assert not await p.seen('planned') and await p.seen('runMin')

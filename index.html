@@ -524,7 +524,7 @@ function profileFrom(list) {
 function heartLimits(list, run) {
   const of = t => (Array.isArray(list) ? list : []).find(x => x.types?.includes(t)), s = (run ? of('Run') || of('VirtualRun') : of('Ride') || of('VirtualRide')) || {}, ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null;
   const lthr = ok(s.lthr, 100, 210), max = ok(s.max_hr, 110, 230); if (!lthr) return null;
-  const z2 = ok(s.hr_zones?.[1], lthr * .8, lthr * .95), easy = z2 ?? Math.round(lthr * .9), hard = Math.min(Math.round(lthr * 1.05), max ? max - 3 : 999);
+  const z2 = ok(s.hr_zones?.[1], Math.max(90, lthr * .8), lthr * .95), easy = z2 ?? Math.round(lthr * .9), hard = Math.min(Math.round(lthr * 1.05), max ? max - 3 : 999, run ? 230 : 220);   // the fields on the setup page take 90 to 220, or 230 in a run
   if (hard < lthr || hard <= easy) return null;   // a maximum at, under or right above the threshold: one of the two is wrong, so suggest nothing
   return { lthr, max, easy, hard, own: z2 != null };
 }
@@ -1097,7 +1097,7 @@ function second() {
     const away = R.stopAt ? (Date.now() - R.stopAt) / 1000 : 0; R.stopAt = null;
     if (R.back) R.back.from = R.data.length; if (away > 30 && !watch && opt.brk) backFromBreak(away);
     if (R.el) hear('pedaling'); if (R.steps[R.i].check) tellCheck();
-    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); if (R.steps.length > 1) tellStep(); } live.rr = []; live.sec = []; }
+    R.riding = true; R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); R.cue = null; if (R.steps.length > 1 || R.steps[0].aim) tellStep(); } live.rr = []; live.sec = []; }
   if (R.riding && R.idle >= 3) { R.riding = false; R.heavy = 0; if (R.el) { R.stopAt ??= Date.now() - 3000; R.free = 0; hear('stopped pedaling'); } withdraw(); }
   if (!R.riding) {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
@@ -1133,7 +1133,7 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const top = Math.round(s.hard ? R.s.runHard : fadedLimit(R.s.runHr, R.s.runHard, R.hardEnd == null ? null : R.el - R.hardEnd)); R.upLimit = top; takeBack(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!run && (s.dfa || watch) && R.c.med != null && R.c.med < R.c.floor && R.el >= 300 && R.el - R.lowAt >= 180) { R.lowAt = R.el; SOUND.alarm(); }
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
   if (!watch) {
@@ -1273,7 +1273,7 @@ function tellRunner(a) {
 /* "Speed up" stands only as long as heart rate is there and under the limit. It is looked at again before it is spoken, and every second */
 const upHolds = () => { const hr = fresh(live.hr, live.hAt); return hr != null && hr < R.upLimit; };
 function takeBack() {
-  if (!R.up || upHolds()) return; const gone = fresh(live.hr, live.hAt) == null; untell(); try { speechSynthesis.cancel(); } catch {}
+  if (!R.up || upHolds()) return; const gone = fresh(live.hr, live.hAt) == null; untell();
   note(`Speed up taken back: ${gone ? 'no heart rate' : 'heart rate is at your limit'}`); SOUND.low();
 }
 /* The bike check */
@@ -1287,15 +1287,26 @@ function endCheck() {
   if (bad.length) hold(`Bike check found a problem: ${bad.map(x => `${x.name.toLowerCase()} (${x.text})`).join('; ')}. The safe choice is to end this ride and use Watch only. To ride on anyway, tap Resume.`);
   else { const box = $('tell'); box.className = skipped.length ? 'todo' : 'up'; box.firstChild.textContent = skipped.length ? 'Bike check\nnot complete' : 'Bike check\nfine'; box.lastChild.textContent = skipped.length ? `Still unknown: ${skipped.map(x => x.name.toLowerCase()).join(', ')}. Your workout starts now.` : 'Your workout starts now.'; box.hidden = false; tellRunner.timer = setTimeout(untell, 12000); speak(`Bike check ${skipped.length ? 'not complete' : 'fine'}. Your workout starts now.`); }
 }
-/* What to set the belt to when a step begins */
+/* The heart rate limit of a run at this moment */
+const runTop = () => Math.round(R.steps[R.i].hard ? R.s.runHard : fadedLimit(R.s.runHr, R.s.runHard, R.hardEnd == null ? null : R.el - R.hardEnd));
+/* Does this step ask for no more than the one told before it? Then it can be told at any heart rate */
+const effort = s => { const n = s.mph ? [beltFor(s.mph)] : (s.aim?.match(/[\d.]+/g) || []).map(Number); return n.length ? { unit: s.mph ? 'mph' : s.aim.split(' ').pop(), v: mean(n) } : null; };
+const noFaster = (s, old) => { if (s.name === 'Cool-down') return true; const a = effort(s), b = old && effort(old); return a && b && a.unit === b.unit ? a.v <= b.v : !a && !s.hard; };
+/* What to set the belt to when a step begins. A faster one waits until heart rate is there and under the limit, like any "Speed up" */
 function tellStep() {
+  R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && !noFaster(R.steps[R.i], R.cue); /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); R.cue = R.steps[R.i];
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
-  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = false;
+  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up;
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
-  speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`);
+  speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`, up ? () => R?.up && upHolds() : null);
+}
+function tellHold() {
+  const s = R.steps[R.i], belt = beltFor(s.mph), box = $('tell'), why = fresh(live.hr, live.hAt) == null ? 'No heart rate' : 'Heart rate is at your limit'; R.up = false;
+  box.className = 'step'; box.firstChild.textContent = 'Hold your speed'; box.lastChild.textContent = `${why}. ${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name} comes when that is fine again.`; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
+  note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`Hold your speed. ${why}.`);
 }
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
-const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); $('tell').hidden = true; };
+const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
 $('tell').onclick = () => { tapped(); untell(); };
 /* A run uses the same screen with other tiles: pace from the speed typed in, and the foot pod */
 function drawRun(hr) {
