@@ -492,8 +492,13 @@ async def run_can_be_saved_for_garmin(b):
     assert 'connect.garmin.com' in await p.text('fitNote') and 'watch recorded the same run' in await p.text('fitNote'); await p.shot('done-run-saved'); await p.p.click('#again'); await p.shot('kept-run'); assert (await fit(p, '#keptFit'))[1] == s
     await p.p.click('#go'); assert 'CSV has not been saved yet' in await p.text('eraseText'), await p.text('eraseText'); return p
 @test
+async def garmin_note_tells_what_the_distance_lacks(b):
+    p = await Page().open(b); await start_run(p, pod=False); await run(p, 40, w=0); await p.p.click('#stop'); await p.p.click('#yes'); await p.wait(7000); _, s = await fit(p, '#fit'); assert 9 not in s and 'There is no distance' in await p.text('fitNote'), await p.text('fitNote'); await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 30); await run(p, 40, w=0); await p.end(); _, s = await fit(p, '#fit'); t = await p.text('fitNote'); assert 9 in s and 124 not in s and 'The distance is not complete' in t, (s, t); await p.shot('fit-incomplete'); return p
+@test
 async def ride_can_be_saved_for_garmin(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.end(); name, s = await fit(p, '#fit'); assert name.startswith('dfa-ride-20') and s[5] == 2 and s[6] == 6 and 9 not in s and s[16] > 60 and s[20] > 30, (name, s); assert 'asleep' not in await p.text('fitNote')
+    p2 = await Page().open(b); await p2.start(STEADY, mode='monitor', trainer=False); await p2.ride(40, strapOnly=True); await p2.p.clock.fast_forward(120000); await p2.ride(40, strapOnly=True); n = secs(await p2.text('nE')); await p2.end(); _, s = await fit(p2, '#fit'); assert abs(s[8] / 1000 - n) <= 2 and s[7] - s[8] > 100000, (n, s[7], s[8]); assert 'That time is not counted' in await p2.text('fitNote'), await p2.text('fitNote'); await p2.c.close()
     await p.p.click('#again'); await p.p.click('#demo'); await p.wait(9000); await p.end(); assert await p.seen('csv') and not await p.seen('fit'), 'a pretend ride can be sent to Garmin'; return p
 
 # ---- treadmill run ----
