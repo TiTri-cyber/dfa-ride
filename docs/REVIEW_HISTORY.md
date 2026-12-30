@@ -36,6 +36,13 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #18 | A new breach of the heart rate ceiling waited for the pause after another warning | ceiling: a new breach warns at once, run: the ceiling does not wait for other advice |
 | #18 | "Slow down" for drift or heart rate in a run stayed when its reason was gone | `run_drift_says_slow_down`, `run_cap_and_ceiling` |
 | #19 | "Speed up" for low power stayed on the screen when DFA or drift no longer allowed it | run: "speed up" stands only while DFA and drift would still allow it, `run_never_says_speed_up_on_a_bad_heart_rate` |
+| #19 | One heart rate reading under the cap let the watts go up while the ten-second average was over it (since #18) | guard: one beat under the cap does not raise the watts |
+| #19 | Power from before the page slept counted for "power too high" in Watch only | `endurance_power_over_target_warns` |
+| #19 | A new heart rate warning came after heart rate was under the cap again (since #18) | cap: no warning after heart rate has recovered |
+| #19 | "Speed up" stayed with heart rate within 5 beats of the limit, where it would not be given | `run_never_says_speed_up_on_a_bad_heart_rate` |
+| #19 | "Power too high" held up a new heart rate cap, DFA floor or drift warning in a run | run: "power too high" delays no other warning |
+| #19 | Heart rate from before the page slept counted for the cap and the ceiling (since #18) | `run_heart_rate_from_before_a_sleep_does_not_count` |
+| #19 | The ceiling of an endurance step did not come down from the hard limit after a hard step, only the cap (since #18) | ceiling: after a hard step it comes down from the hard limit too |
 
 ## Accepted limits
 

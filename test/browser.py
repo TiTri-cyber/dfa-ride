@@ -562,21 +562,23 @@ async def endurance_power_over_target_warns(b):
     """Watch only: says so, and takes it back. In control: the way back is the target, so there is no question that lowers it"""
     p = await guide(b, 'monitor'); await p.p.click('#skip'); await p.ride(320, power=146, hr=125); assert not await p.seen('tell'); assert await p.until(180, lambda: p.seen('tell'), 5, power=165, hr=125), await p.text('why')
     assert 'to about 146 W' in (await p.text('tell')).replace('\n', ' ') and 'Power averaged' in await p.text('tell'), await p.text('tell'); await p.shot('endurance-power-high'); await p.ride(35, power=146, hr=125); assert not await p.seen('tell') and 'reason is gone' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0; await p.c.close()
+    p = await guide(b, 'monitor'); await p.p.click('#skip'); await p.ride(320, power=146, hr=125); await p.ride(105, power=165, hr=125); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 40000).toISOString()')); await p.wait(1000)
+    await p.ride(150, power=165, hr=125); assert not await p.seen('tell') and 'Ease off' not in await p.text('log'), 'power from before a sleep counted: ' + await p.text('log'); assert await p.until(60, lambda: p.seen('tell'), 5, power=165, hr=125), await p.text('why'); await p.c.close()
     p = await guide(b, 'full'); await p.p.click('#skip'); await p.ride(320, hr=125); w = await p.asked(); assert await p.until(260, lambda: p.seen('tell'), 5, hr=125, extra=12), await p.text('why'); assert not await p.seen('ask') and 'Ease off' in await p.text('tell') and await p.asked() == w, (await p.text('tell'), w, await p.asked()); return p
 @test
 async def run_never_says_speed_up_on_a_bad_heart_rate(b):
     """Heart rate jumps over the limit in the second of the decision, is lost while the voice is about to speak, or is lost or too high while the advice is on the screen"""
     async def ready(): return await watt_run(b, 205)
     p = await ready(); await run_at(p, 12, 205, hr=160); assert not any('Speed up' in x for x in await p.js('__said')) and 'Speed up' not in await p.text('log'), 'speed up at 160 with a limit of 150'; assert 'over your ceiling' in await p.text('log'), await p.text('log'); await p.c.close()   # after ten seconds over the ceiling it says slow down
-    for what in ('voice', 'screen', 'limit', 'goal', 'power'):
+    for what in ('voice', 'screen', 'limit', 'margin', 'dfa', 'power'):
         p = await ready(); assert await told(p, 60, 205), await p.text('why'); said = await p.js('__said.length')
         if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == said, 'spoken after the strap lost the skin'; await run_at(p, 1, 205)
         if what == 'screen': await p.wait(1500); await p.js('window.__nohr = true'); await run_at(p, 6, 205)
         if what == 'limit': await p.wait(1500); await run_at(p, 2, 205, hr=152)
+        if what == 'margin': await run_at(p, 1, 205, hr=147); await p.wait(1500); assert not any('Speed up' in x for x in await p.js('__said')), 'spoken although heart rate came close to the limit'
         if what == 'power': await p.wait(1500); await run_at(p, 6, 0)
-        if what == 'goal':   # DFA is now under what the goal allows, although over the floor
-            for _ in range(8): await p.p.click('#dUp')
-            await run_at(p, 1, 205); assert 'DFA is not clearly' in await p.text('log'), await p.text('log')
+        if what == 'dfa':   # DFA is now under what the goal allows, although over the floor
+            await p.js("() => { const f = dfaAlpha1; dfaAlpha1 = b => ({ ...f(b), without: .8 }); }"); await run_at(p, 3, 205); assert 'DFA is not clearly' in await p.text('log'), await p.text('log')
         assert not await p.seen('tell'), what; assert 'taken back' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0
         if what != 'power': await p.c.close()
     return p
@@ -931,6 +933,11 @@ async def endurance_late_drift_up_to_the_ceiling(b):
 async def run_cap_and_ceiling(b):
     p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(120, strapOnly=True, hr=153); assert not await p.seen('tell') and 'back off in' in await p.text('why'), await p.text('why'); await p.ride(60, strapOnly=True, hr=153); assert 'over your limit of 150' in await p.text('tell'), await p.text('tell'); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(12, strapOnly=True, hr=160); assert 'over your ceiling of 156' in await p.text('tell'), await p.text('tell'); await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); assert not await p.seen('tell'), 'stays without heart rate'; assert await p.js('__cmds.length') == 0; return p
+@test
+async def run_heart_rate_from_before_a_sleep_does_not_count(b):
+    """Three high readings are too few for the ceiling, and may not be averaged with those after the sleep"""
+    p = await Page().open(b); await start_run(p, pod=False, at1=200); await p.ride(3, strapOnly=True, hr=200); await nap(p, 20); await p.ride(4, strapOnly=True, hr=130)
+    assert 'asleep for' in await p.text('log') and 'ceiling' not in await p.text('log') and 'ceiling' not in await p.text('why'), await p.text('log'); return p
 @test
 async def run_drift_says_slow_down(b):
     """Stryd's watts stay the same and heart rate climbs"""
