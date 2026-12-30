@@ -739,7 +739,7 @@ class Rider {
    What was not measured is left out, except the distance while speed was missing for a while: that is filled in between the speeds before and after.
    Returns {bytes, slept, cut, guessed, unknown}: seconds the page stood still that count and that don't, seconds of a run with a
    filled-in speed, and seconds without any, which the distance lacks. null: nothing to write */
-const FIT_EPOCH = 631065600, FIT_NAP_S = 1800, FIT_LACK_S = 5;
+const FIT_EPOCH = 631065600, FIT_NAP_S = 1800;
 function fitCrc(bytes) { let c = 0; for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xA001 : c >>> 1; } return c; }
 /* A field is [number, type, value]. Types: e enum, b byte-sized number, h two bytes, i four bytes, f float, z serial number, s text, x raw bytes */
 function fitWriter() {
@@ -787,7 +787,7 @@ function fitFile(rows, run) {
     const get = i => p.map(q => q[1]?.[i]).filter(v => v != null), hr = get(4), w = get(2).map(v => Math.max(0, v)), c = get(3).filter(v => v > 0).map(v => run ? v / 2 : v), sp = p.map(q => q[2]).filter(v => v != null), m = sp.reduce((a, b) => a + b, 0), core = p.map(q => q[1] && sure(q[1], 18)).filter(v => v != null), o = [[253, 'i', ts(to)], [2, 'i', ts(from)], [7, 'i', (to - from) * 1000], [8, 'i', p.length * 1000]];
     const put = (n, t, v) => { if (v != null) o.push([n, t, v]); }, [HR, C, W, S, FC, CT, WORK] = no; if (sp.length) put(9, 'i', m * 100);
     put(HR, 'b', avg(hr)); put(HR + 1, 'b', most(hr)); const mc = avg(c), xc = most(c); if (mc != null) { put(C, 'b', Math.floor(mc)); put(FC, 'b', mc % 1 * 128); put(C + 1, 'b', Math.floor(xc)); put(FC + 1, 'b', xc % 1 * 128); }
-    put(W, 'h', avg(w)); put(W + 1, 'h', most(w)); if (w.length) put(WORK, 'i', w.reduce((a, b) => a + b, 0)); if (sp.length) { if (unmeasured(p) <= FIT_LACK_S) put(S, 'i', m / p.length * 1000); put(S + 1, 'i', most(sp) * 1000); }
+    put(W, 'h', avg(w)); put(W + 1, 'h', most(w)); if (w.length) put(WORK, 'i', w.reduce((a, b) => a + b, 0)); if (sp.length) { if (!unmeasured(p)) put(S, 'i', m / p.length * 1000); put(S + 1, 'i', most(sp) * 1000); }
     put(CT, 'h', core.length ? avg(core) * 100 : null); if (core.length) { put(CT + 1, 'h', core.reduce((a, b) => Math.min(a, b)) * 100); put(CT + 2, 'h', most(core) * 100); } return o;
   };
   let laps = 0, lapAt = 0, dist = 0; const lap = (to, n) => { f.add(19, [...totals(line[lapAt][0], to, line.slice(lapAt, n), [15, 17, 19, 110, 80, 158, 41]), [0, 'e', 9], [1, 'e', 1], [254, 'h', laps++], [25, 'e', sport], [39, 'e', sub]]); lapAt = n; };
@@ -1636,10 +1636,10 @@ function download(data, at) {
 function saveFit(k) {
   const run = !!k.s.run, f = fitFile(k.data, run); if (!f) return 'There is nothing to save yet.';
   saveAs(`dfa-${sportOf(k)}-${new Date(k.data[0][13]).toLocaleDateString('sv')}.fit`, f.bytes, 'application/octet-stream');
-  const say = [`To add it to Garmin Connect, open connect.garmin.com in a browser and choose Import Data. Skip this if your watch recorded the same ${sportOf(k)}, or it will be there twice.`], some = n => n > FIT_LACK_S;
+  const say = [`To add it to Garmin Connect, open connect.garmin.com in a browser and choose Import Data. Skip this if your watch recorded the same ${sportOf(k)}, or it will be there twice.`], some = n => n > 5;
   if (some(f.slept)) say.push(`The app was asleep for ${clock(f.slept)}. That time counts, but its heart rate is missing.`); if (some(f.cut)) say.push(`The app was asleep for ${clock(f.cut)}. That time is not counted.`);
   if (some(f.guessed)) say.push(`Speed was missing for ${clock(f.guessed)}, so the distance of that time is an estimate.`);
-  if (run && !k.data.some(d => d[23] != null)) say.push('There is no distance, because no speed was recorded.'); else if (some(f.unknown)) say.push(`The distance is not complete: there is no speed for ${clock(f.unknown)} of the run, so the real distance is probably longer and the pace in Garmin Connect is off. You can correct the distance there.`);
+  if (run && !k.data.some(d => d[23] != null)) say.push('There is no distance, because no speed was recorded.'); else if (f.unknown) say.push(`The distance is not complete: there is no speed for ${clock(f.unknown)} of the run. ${some(f.unknown) ? 'The real distance is probably longer, and the pace in Garmin Connect is off. You can correct the distance there.' : 'That is little for the whole run, but it can make the pace of a short lap wrong.'}`);
   return say.join(' ');
 }
 $('fit').onclick = () => { $('fitNote').textContent = saveFit(R); }; $('keptFit').onclick = () => { const k = keptRide(); if (k) $('keptText').textContent = saveFit(k); };

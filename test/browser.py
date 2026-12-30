@@ -494,6 +494,7 @@ async def run_can_be_saved_for_garmin(b):
 @test
 async def garmin_note_tells_what_the_distance_lacks(b):
     p = await Page().open(b); await start_run(p, pod=False); await run(p, 40, w=0); await p.p.click('#stop'); await p.p.click('#yes'); await p.wait(7000); _, s = await fit(p, '#fit'); assert 9 not in s and 'There is no distance' in await p.text('fitNote'), await p.text('fitNote'); await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 3, w=0); await run(p, 40); await p.p.click('#stop'); await p.p.click('#yes'); await p.wait(7000); _, s = await fit(p, '#fit'); t = await p.text('fitNote'); assert 124 not in s and 'The distance is not complete' in t and 'short lap' in t, (s, t); await p.c.close()
     p = await Page().open(b); await start_run(p); await run(p, 30); await run(p, 40, w=0); await p.end(); _, s = await fit(p, '#fit'); t = await p.text('fitNote'); assert 9 in s and 124 not in s and 'The distance is not complete' in t, (s, t); await p.shot('fit-incomplete'); return p
 @test
 async def ride_can_be_saved_for_garmin(b):
