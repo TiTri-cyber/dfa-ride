@@ -3,7 +3,7 @@
 let seed = 12345; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const fs = require('fs'), path = require('path'), file = process.argv[2] || [path.join(__dirname, 'index.html'), path.join(__dirname, '../index.html')].find(fs.existsSync);
 const src = fs.readFileSync(file, 'utf8').match(/CORE-START[^\n]*\n([\s\S]*?)\/\*CORE-END/)[1];
-const M = new Function(src + ';return{PowerTarget,Drift,Ease,HeartCap,drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach,runStepsFrom,beltFor,SENS,heartLimits,rideReport,checkResult,checkSteps,fitFile}')();
+const M = new Function(src + ';return{noMore,PowerTarget,Drift,Ease,HeartCap,drive,deliver,Controller,Guard,recentBeats,repair,stepsFrom,settling,fadedLimit,tooHeavy,parseHeart,dfaAlpha1,Rider,erg,mean,stillPushing,collected,dfaY,profileFrom,parseCore,heatZone,parsePower,parseRun,turning,stepsPerMin,Coach,runStepsFrom,beltFor,SENS,heartLimits,rideReport,checkResult,checkSteps,fitFile}')();
 let bad = 0; const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${got === undefined ? '' : ` (${got})`}`); };
 const S = { target: 1, floor: .75, start: 145, min: 90, max: 190, hrcap: 140, hrhard: 170, abs: 250, mode: 'full' };
 // controller: never up without every signal
@@ -272,5 +272,7 @@ check('graph: 1.6, 1.8 and 1.9 at different heights, 2.1 at the top', Math.abs(M
   check('run: too high power comes after the ceiling, and does not delay it', belt(t => ({ hr: t < 300 ? 145 : 165, pow: HIGH }))[1]?.startsWith('305:'), belt(t => ({ hr: t < 300 ? 145 : 165, pow: HIGH })).slice(0, 3).join());
   { const ups = (n, f) => { const co = new M.Coach(), o = []; for (let t = 0; t < n; t++) { const a = co.tick({ t, alpha: 1, without: 1, artifacts: 0, med: 1, hr: 130, mph: 6, target: 1, floor: .75, limit: 150, plan: null, pow: { low: true, text: '' }, ...f(t) }); if (a) o.push(`${t}:${a.by}`); } return o.join(); };
     check('run: ten minutes after "slow down" before "speed up"', ups(1600, t => ({ med: t === 650 ? .6 : 1, pow: { low: t > 660, text: '' } })) === '650:-0.3,1250:0.2,1550:0.2', ups(1600, t => ({ med: t === 650 ? .6 : 1, pow: { low: t > 660, text: '' } }))); }
+  { const no = (d, x) => M.noMore(d && { alpha: 1, without: .95, artifacts: 0, ...d }, { med: 1, floor: .75, target: 1, drift: 1, most: 5, ...x }, 2);
+    check('run: "speed up" stands only while DFA and drift would still allow it', no({}) === null && [no(null), no({ without: .8 }), no({ without: undefined }), no({ artifacts: .05 }), no({}, { med: .7 }), no({}, { target: 1.2 }), no({}, { drift: 5 })].every(Boolean)); }
   check('ease off: no heart rate, no advice', warn(1500, () => ({ hr: null, med: .5, drift: 9 })) === ''); }
 console.log(bad ? `${bad} FAILED` : 'All passed'); process.exitCode = bad ? 1 : 0;

@@ -35,6 +35,7 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #18 | Drift over the heart rate cap stayed allowed when the current DFA without its worst stretch fell under the floor | cap: and right now, not only over the last minute |
 | #18 | A new breach of the heart rate ceiling waited for the pause after another warning | ceiling: a new breach warns at once, run: the ceiling does not wait for other advice |
 | #18 | "Slow down" for drift or heart rate in a run stayed when its reason was gone | `run_drift_says_slow_down`, `run_cap_and_ceiling` |
+| #19 | "Speed up" for low power stayed on the screen when DFA or drift no longer allowed it | run: "speed up" stands only while DFA and drift would still allow it, `run_never_says_speed_up_on_a_bad_heart_rate` |
 
 ## Accepted limits
 

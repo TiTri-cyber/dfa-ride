@@ -745,6 +745,9 @@ class PowerTarget {
    it, allows some room around the goal and leaves minutes between two pieces of advice. Slowing down for DFA under the floor or a high heart rate comes sooner.
    A change of speed that the foot pod sees also starts the wait again */
 const COACH = { avg: 240, first: 600, floorWait: 180, hrWait: 120, big: .3 };   // band, wait and small come from the sensitivity
+/* Do DFA and drift allow more speed this second? Asked before "speed up", and again as long as it is on the screen or waits to be spoken. d: the current
+   DFA reading, x: {med, floor, target, drift, most}. Returns what is wrong, or null */
+const noMore = (d, x, sens) => !d || d.without == null || d.artifacts > MAX_ARTIFACTS || !(x.med > x.floor) || least(d) <= Math.max(x.floor, x.target - SENS[sens].run.band) ? 'DFA is not clearly high enough' : x.drift != null && x.drift >= x.most ? 'heart rate has drifted up' : null;
 class Coach {
   sens = 2;
   constructor(t = 0) { this.at = this.back = this.powAt = -999; this.text = ''; this.reset(t); }
@@ -779,9 +782,8 @@ class Coach {
     const hold = why => { this.text = `Power is under your target, but ${why}`; return null; };
     if (t < C.first) return hold(`speeding up can wait ${left(C.first - t)}.`);
     if (t < this.back + POWER.after) return hold(`you were just told to slow down. Next check in ${left(this.back + POWER.after - t)}.`);
-    if (x.without == null || mean(good.map(v => v[1])) > UP_ARTIFACTS) return hold('there are too many bad beats to speed up.');
-    if (!(x.med > x.floor) || Math.min(least(x), mean(good.map(v => v[2]))) <= fine) return hold('DFA is not clearly high enough. Hold this speed.');
-    if (x.drift != null && x.drift >= x.most) return hold('heart rate has drifted up. Hold this speed.');
+    if (mean(good.map(v => v[1])) > UP_ARTIFACTS) return hold('there are too many bad beats to speed up.');
+    const no = mean(good.map(v => v[2])) <= fine ? 'DFA is not clearly high enough' : noMore(x, x, this.sens); if (no) return hold(`${no}. Hold this speed.`);
     const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) return hold('heart rate is close to your limit.');
     if (x.stale || x.hr > x.limit - 5) return hold(x.stale ? 'heart rate is not fresh.' : 'heart rate is close to your limit.');   // averages hide what happens this second
     if (hr - mean(minute.slice(0, 20)) > 3) return hold('heart rate is still rising.');
@@ -1609,8 +1611,9 @@ function checkReason() {
 /* "Speed up" stands only as long as heart rate is there and under the limit, and when it was for low power, as long as that and DFA hold too. It is
    looked at again before it is spoken, and every second. Returns what is wrong, or null */
 const upWrong = () => {
-  const hr = fresh(live.hr, live.hAt), d = R.dfa; if (hr == null) return 'no heart rate'; if (hr >= R.upLimit) return 'heart rate is at your limit'; if (R.reason !== 'low') return null;
-  if (!endurance(R.steps[R.i])) return 'this step follows the plan'; if (!d || d.artifacts > MAX_ARTIFACTS || !(least(d) > R.c.floor)) return 'DFA is not clear';
+  const hr = fresh(live.hr, live.hAt); if (hr == null) return 'no heart rate'; if (hr >= R.upLimit) return 'heart rate is at your limit'; if (R.reason !== 'low') return null;
+  if (!endurance(R.steps[R.i])) return 'this step follows the plan';
+  const no = noMore(R.dfa, { med: R.c.med, floor: R.c.floor, target: R.c.target, drift: R.drift.now, most: R.s.drift }, R.coach.sens); if (no) return no;
   return fresh(pod.power, pod.pAt) == null ? 'no power from Stryd' : R.pow.under ? null : 'power is no longer low';
 };
 const upHolds = () => !upWrong();

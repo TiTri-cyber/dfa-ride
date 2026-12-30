@@ -545,7 +545,7 @@ async def run_uses_stryd_and_never_commands(b):
 async def run_low_power_says_speed_up(b):
     p = await watt_run(b, 205); assert not await p.seen('tell') and not any('Speed' in x for x in await p.js('__said')), 'advice in the first ten minutes'
     n = await told(p, 60, 205); assert n, await p.text('why'); await p.wait(1200); t = (await p.text('tell')).replace('\n', ' '); assert 'Speed up 0.2 mph' in t and 'Power averaged 205 W' in t and '230–250 W' in t, t; assert (await p.js('__said'))[-1] == 'Speed up by 0.2'; await p.shot('tell-power-low')
-    await run_at(p, 40, 240); log = await p.text('log'); assert not await p.seen('tell') and ('power is no longer low' in log or 'DFA is not clear' in log), log; assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; return p
+    await run_at(p, 40, 240); log = await p.text('log'); assert not await p.seen('tell') and ('power is no longer low' in log or 'DFA is not clearly' in log), log; assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; return p
 @test
 async def run_high_dfa_alone_never_says_speed_up(b):
     """A simple run without planned watts, a workout without Stryd, power on target, and a runner who walks"""
@@ -568,12 +568,15 @@ async def run_never_says_speed_up_on_a_bad_heart_rate(b):
     """Heart rate jumps over the limit in the second of the decision, is lost while the voice is about to speak, or is lost or too high while the advice is on the screen"""
     async def ready(): return await watt_run(b, 205)
     p = await ready(); await run_at(p, 12, 205, hr=160); assert not any('Speed up' in x for x in await p.js('__said')) and 'Speed up' not in await p.text('log'), 'speed up at 160 with a limit of 150'; assert 'over your ceiling' in await p.text('log'), await p.text('log'); await p.c.close()   # after ten seconds over the ceiling it says slow down
-    for what in ('voice', 'screen', 'limit', 'power'):
+    for what in ('voice', 'screen', 'limit', 'goal', 'power'):
         p = await ready(); assert await told(p, 60, 205), await p.text('why'); said = await p.js('__said.length')
         if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == said, 'spoken after the strap lost the skin'; await run_at(p, 1, 205)
         if what == 'screen': await p.wait(1500); await p.js('window.__nohr = true'); await run_at(p, 6, 205)
         if what == 'limit': await p.wait(1500); await run_at(p, 2, 205, hr=152)
         if what == 'power': await p.wait(1500); await run_at(p, 6, 0)
+        if what == 'goal':   # DFA is now under what the goal allows, although over the floor
+            for _ in range(8): await p.p.click('#dUp')
+            await run_at(p, 1, 205); assert 'DFA is not clearly' in await p.text('log'), await p.text('log')
         assert not await p.seen('tell'), what; assert 'taken back' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0
         if what != 'power': await p.c.close()
     return p
