@@ -754,7 +754,7 @@ async def run_dfa_is_there_after_another_app(b):
 async def garmin_file_after_another_app(b):
     """The file, the app's clock and the distance agree after the page slept, once within the hour that the clock catches up"""
     p = await Page().open(b); await start_run(p); await run(p, 60); await other_app(p, 90); await run(p, 40); n = secs(await p.text('nE')); await p.end(); await p.shot('fit-after-sleep'); _, s = await fit(p, '#fit'); t = await p.text('fitNote')
-    assert abs(s[8] / 1000 - n) <= 2 and s[7] == s[8], (n, s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5 and 'asleep for 1:' in t and 'estimate' in t and 'not complete' not in t, (s[9], t); return p
+    assert abs(s[8] / 1000 - n) <= 2 and s[7] == s[8], (n, s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5 and 'asleep for 1:' in t and 'estimate' in t and 'probably longer' not in t, (s[9], t); return p   # a real second may slip in before the pod's first reading: then the page rightly says that one is missing
 @test
 async def run_beats_lost_in_another_app_count_down_honestly(b):
     p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await p.seen('a1'), left
