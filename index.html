@@ -1633,7 +1633,7 @@ function download(data, at) {
 function saveFit(k) {
   const run = !!k.s.run, f = fitFile(k.data, run); if (!f) return 'There is nothing to save yet.';
   saveAs(`dfa-${sportOf(k)}-${new Date(k.data[0][13]).toLocaleDateString('sv')}.fit`, f.bytes, 'application/octet-stream');
-  return `To add it to Garmin Connect, open connect.garmin.com on a computer and choose Import Data. Skip this if your watch recorded the same ${sportOf(k)}, or it will be there twice.${f.slept > 5 ? ` The app was asleep for ${clock(f.slept)}. That time counts, but its heart rate is missing.` : ''}${f.guessed > 5 ? ` Speed was missing for ${clock(f.guessed)}, so the distance of that time is an estimate.` : ''}`;
+  return `To add it to Garmin Connect, open connect.garmin.com in a browser and choose Import Data. Skip this if your watch recorded the same ${sportOf(k)}, or it will be there twice.${f.slept > 5 ? ` The app was asleep for ${clock(f.slept)}. That time counts, but its heart rate is missing.` : ''}${f.guessed > 5 ? ` Speed was missing for ${clock(f.guessed)}, so the distance of that time is an estimate.` : ''}`;
 }
 $('fit').onclick = () => { $('fitNote').textContent = saveFit(R); }; $('keptFit').onclick = () => { const k = keptRide(); if (k) $('keptText').textContent = saveFit(k); };
 $('csv').onclick = () => { download(R.data, Date.now()); if (demo) return; if (!R.unsaved) return markSaved(); R.csv = true; if (sureGone) { $('keptNote').textContent = 'This phone could not keep a copy. Is the CSV in your downloads? If so, tap the button again.'; $('again').textContent = 'Yes, new ' + sportOf(R); } };
