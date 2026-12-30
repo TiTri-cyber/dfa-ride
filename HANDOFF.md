@@ -19,6 +19,7 @@ A single web page for Chrome on Android that uses heart rate variability (DFA al
 | File | What it is |
 |---|---|
 | `index.html` | The whole app, no build step |
+| `manifest.webmanifest`, `icons/` | What Chrome needs to put the app on the home screen: name, icon, no address bar. `icons/icon.svg` is the source of the PNG files |
 | `regression.cjs` | Tests of the calculation, controller and guard, in Node, no packages |
 | `test/browser.py` | Runs the real page in Chromium with pretend devices |
 | `test/fake-bluetooth.js` | The pretend trainer, strap, Stryd and CORE |
@@ -42,7 +43,8 @@ In `index.html`:
 
 | | Version | Commit |
 |---|---|---|
-| **Live** (`main`) | 15.4 | 3cbedaabaec7ea0044e937346f993e1588f212f3 |
+| **Live** (`main`), once #17 is merged | 15.5 | the merge of #17 |
+| Before it | 15.4 | 3cbedaabaec7ea0044e937346f993e1588f212f3 |
 
 The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not cover real equipment** (section 8). Version 15.4 is cleared **for observing only**: Watch only on the bike, and no relying on "speed up" in a run.
 
@@ -54,6 +56,7 @@ The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not 
 | 15.2 | #12 | 038cef6 | Using other apps during a run or Watch only: the page stays awake, the clock of a run catches up after a sleep, and DFA comes back without counting lost beats |
 | 15.3 | #13 | 26c870b | "Save for Garmin (FIT)" for a ride or run |
 | 15.4 | #14 | 0384cca | A short change in heart rate is much less likely to cause more power or "speed up" |
+| 15.5 | #17 | see #17 | Can be installed on the home screen. Nothing else in the app changed, so what 15.4 is cleared for stays the same |
 
 Versions 12, 13 and 14 were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards.
 
@@ -137,12 +140,13 @@ python3 test/browser.py
 - **The app opens in Bike mode, Watch only, every time,** and going from treadmill back to bike returns to Watch only. A control mode should never come back by itself. (The Watch only start is an older rule. The return from the treadmill was the developer's choice in Version 15.)
 - **Treadmill as its own button at the top, with nothing that doesn't apply to running:** the rider asked for both after not finding the mode in the list.
 - **The bike check** runs at 80 to 110 W and is on by default until it has passed once, because no real trainer has been controlled yet.
+- **Home screen app without a service worker:** Chrome no longer needs one to install from its menu, and one could keep an old version on the phone after a release. So the app needs internet to open, as before. A real Android app was put off until after the next run (step 1 in section 9).
 - **No hDrop sensor:** decided against.
 - **Undecided:** whether to hide the Quick and Very quick sensitivity levels. The reviewer wants them kept out of the first rides on a real bike. Normal is the default.
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 15.4 passes all 225 core checks and all 91 browser tests with both pretend riders. No test is known to fail. Two browser tests, `ridden_and_to_go` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 15.5 passes all 225 core checks and all 92 browser tests with both pretend riders. No test is known to fail. Two browser tests, `ridden_and_to_go` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
 
 **What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
 - Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
@@ -156,6 +160,7 @@ python3 test/browser.py
   - **Still possible:** a wrong rise after a single dip (0 to 4 of 74 simulated pairs, before 25 to 35), after two dips within two minutes, or after one much longer than 30 seconds.
   - **Not solved:** a lifted DFA can hide a DFA under the floor for up to two minutes. The heart rate limits still act.
   - **The price:** the app goes up later and less often. A quarter of the beats and the last minute are the developer's choices, not from a study.
+- The home screen app and a Chrome tab share the same saved ride, settings and key. The app does not notice a second copy of itself, so two rides at once would overwrite each other's saved copy. This was already so with two tabs. Use one at a time.
 - The goal buttons on the main screen do not take back DFA advice given for the old goal. Changing the goal in the settings does.
 - Steps without any target stay blank on the graph of a run. A ramp is shown as its whole range.
 - If the foot pod does not offer speed and cadence, the app does not say so. It shows the pod as connected as long as power is offered.
@@ -165,15 +170,16 @@ python3 test/browser.py
 **Never tested on real hardware**
 - **Controlling a real trainer, in any version.** Only Watch only has been ridden, once, with an early version.
 - The bike check, flat road, stop, Pause, and lost or refused commands on a real bike.
-- Versions 15 to 15.4 in a real run or ride, "Speed up" advice in a real run, and spoken advice on the phone.
+- Versions 15 to 15.5 in a real run or ride, "Speed up" advice in a real run, and spoken advice on the phone.
 - **Using other apps:** whether the strap's heartbeats keep arriving while the app is in the background, and whether music goes on beside the hum. A separate test page with the same hum did stay awake on the rider's phone, without Bluetooth.
+- **The home screen app:** installing it on a phone, connecting sensors in it, and whether it behaves like the Chrome tab behind other apps. Chrome still runs it, so do not expect it to be more reliable there.
 - **The file for Garmin:** saving it on a phone, the start time Garmin Connect shows for it, importing a bike ride, and what Garmin shows when part of the distance is unknown. Garmin Connect has accepted one treadmill file, made on a computer. **Until these are checked, the rider also records on the watch and saves the CSV.** The app must not be the only recorder yet.
 - CORE readings against CORE's own app, and all sensors connected together for a whole session.
 - DFA readings near the usual goal or floor.
 
 ## 9. What to do next, in order
 
-1. **First run on Version 15.4, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
+1. **First run on Version 15.5, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
 2. **Save the file for Garmin on the phone** from that run, and later from a ride. Check the start time, the distance and the import.
 3. **Check Version 15.4's rule on real runs, and finish it before any trainer control.** Compare `dfa_a1` with `dfa_without` (the last CSV column): is the rule too strict, or does it miss dips? The reviewer also asks, before any clearance for real equipment: a missing or invalid value without the worst stretch must block a rise instead of falling back to the plain DFA, and the wrong rises that remain and the hidden floor must be solved. Check the research before changing the calculation. Until step 4 is done, advise Watch only on the bike, and go through a real Watch only ride the same way as the run.
 4. **Supervised bike tests at very easy power,** apart from a workout: take and release control, Pause, stop, lost Bluetooth, late or refused commands, closing the app, lowest watts.
