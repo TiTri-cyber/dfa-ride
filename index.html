@@ -1686,7 +1686,7 @@ function drawRun(hr) {
   if (!card.hidden && /^Hold this speed/.test(coach)) coach = card.className === 'step' ? `New step: ${R.steps[R.i].name}.` : R.toldWhy || '';   // the coach already waits for its next check, but "hold" beside "speed up" would say two things at once
   t('state', R.held ? 'Paused.' : !R.riding ? 'Get ready.' : low ? 'DFA is under your floor.' : '');
   if (!on) t('why', $('why').textContent.replace(/^You paused\. /, ''));
-  else t('why', [bad ? `Too many bad beats (${(d.artifacts * 100).toFixed(1)}%), so no DFA.` : d && lifted(d) ? 'DFA is lifted by a short change in heart rate.' : !wait ? '' : /^Waiting/.test($('rawLab').textContent) ? 'Waiting for heart rate.' : R.read ? `DFA is back in ${soon}.` : `First DFA reading in ${soon}.`,
+  else t('why', [bad ? `Too many bad beats (${(d.artifacts * 100).toFixed(1)}%), so no DFA.` : d && lifted(d) ? 'DFA is lifted by a short change in heart rate.' : !wait ? '' : /^Waiting/.test($('rawLab').textContent) ? /^No heart rate/.test(coach) ? '' : 'Waiting for heart rate.' : R.read ? `DFA is back in ${soon}.` : `First DFA reading in ${soon}.`,
     low && coach === 'DFA under your floor.' ? '' : coach || (wait || bad ? '' : $('why').textContent), R.drift.now == null || R.heart.text ? '' : `Drift ${R.drift.now < 0 ? '' : '+'}${R.drift.now.toFixed(1)}%.`].filter(Boolean).join(' '));
   $('field').style.background = `var(--${low ? 'floor' : 'idle'})`;
   // Pace and distance come from the foot pod's speed. Without a pod, and with none so far, there is nothing to show

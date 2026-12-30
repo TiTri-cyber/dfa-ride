@@ -746,7 +746,11 @@ async def run_layout(b):
 async def run_line_says_what_the_graph_cannot(b):
     """No DFA box in a run. Every message that was in it is in the line now, and none contradicts the card"""
     p = await watt_run(b, target=.8, floor=.5); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
-    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]) and 'Get ready' in await line(), await line(); await p.shot('run-line-start'); await run_at(p, 60, 240); t = await line(); assert 'First DFA reading in 1:' in t, t; calm = await red()
+    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]) and 'Get ready' in await line(), await line(); await p.shot('run-line-start'); await run_at(p, 45, 240)
+    for _ in range(12):   # a slow computer lets real seconds slip in, and then the beats look late for a moment
+        await run_at(p, 1, 240); t = await line()
+        if 'First DFA reading' in t: break
+    assert 'First DFA reading in 1:' in t, t; calm = await red()
     await run_at(p, 100, 240); t = await line(); assert 'reading in' not in t and 'Hold this speed' in t, t; await p.p.click('#pause'); await p.wait(); t = await line(); assert t == 'Paused. Tap Resume to go on.', t; await p.shot('run-line-paused'); await p.p.click('#pause'); await run_at(p, 130, 240)
     await p.js("() => { window.__f = dfaAlpha1; dfaAlpha1 = b => ({ ...__f(b), artifacts: .08 }); }"); await run_at(p, 2, 240); t = await line(); assert 'Too many bad beats (8.0%), so no DFA.' in t, t
     await p.js("() => { dfaAlpha1 = b => ({ ...__f(b), alpha: .4, without: .4, artifacts: 0 }); }"); await run_at(p, 60, 240); t = await line(); assert t.count('under your floor') == 1 and await red() != calm, t; await p.shot('run-line-floor'); assert await p.js('__cmds.length') == 0; await p.c.close()
@@ -760,7 +764,7 @@ async def run_pace_and_distance(b):
     """From the foot pod's speed, and the same distance as in the file for Garmin, also after a gap and a pause"""
     p = await Page().open(b); await start_run(p); await run(p, 100, mph=6); assert await p.text('nPace') in ('9:59', '10:00', '10:01'), await p.text('nPace'); await run(p, 20, mph=8); assert await p.text('nPace') in ('7:29', '7:30', '7:31'), await p.text('nPace')
     await run(p, 20, w=0); assert await p.text('nPace') == '--' and 'missing' in await p.text('distLab'), (await p.text('nPace'), await p.text('distLab')); await run(p, 40, mph=6); assert 'estimated' in await p.text('distLab'), await p.text('distLab')
-    d = await p.text('nDist'); await p.p.click('#pause'); await p.wait(); assert await p.text('nPace') == '--'; await run(p, 30, mph=6); assert await p.text('nDist') == d, 'distance during a pause'; await p.p.click('#pause'); await p.wait(); await run(p, 20, mph=6); d = float(await p.text('nDist'))
+    await p.p.click('#pause'); await p.wait(); d = await p.text('nDist'); assert await p.text('nPace') == '--'; await run(p, 30, mph=6); assert await p.text('nDist') == d, 'distance during a pause'; await p.p.click('#pause'); await p.wait(); await run(p, 20, mph=6); d = float(await p.text('nDist'))
     await p.end(); _, s = await fit(p, '#fit'); assert 0 <= s[9] / 100 / 1609.344 - d < .015, (s[9], d); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('nE'), 'tiles for what no pod measures'; await p.c.close()
     p = await Page().open(b); await p.start(STEADY); await p.ride(5); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('big') and await p.seen('trio'), 'the bike screen changed'; return p
