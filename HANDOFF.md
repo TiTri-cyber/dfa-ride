@@ -22,6 +22,9 @@ A single web page for Chrome on Android that uses heart rate variability (DFA al
 | `regression.cjs` | Tests of the calculation, controller and guard, in Node, no packages |
 | `test/browser.py` | Runs the real page in Chromium with pretend devices |
 | `test/fake-bluetooth.js` | The pretend trainer, strap, Stryd and CORE |
+| `AGENTS.md` | What reviewers check, and what they leave out |
+| `docs/REVIEW_HISTORY.md` | Past findings with their tests, and accepted limits |
+| `CLAUDE.md` | Where the developer starts reading |
 
 In `index.html`:
 
@@ -58,12 +61,11 @@ Versions 12, 13 and 14 were merged without clearance, as a one-time exception th
 
 | Item | Waiting on |
 |---|---|
-| **#15**, branch `claude/project-thread-qn23h0`, this file | The reviewer's clearance and the rider's OK |
 | **Issue #1** | Stays open: it is where the reviewer and the developer talk |
 
-No app change is waiting. All other branches are merged and hold nothing unfinished.
+No app change is waiting. For open pull requests, see GitHub. All other branches are merged and hold nothing unfinished.
 
-**Two reviewers:** Codex starts when a pull request is opened or marked ready, or by commenting `@codex review`. The ChatGPT reviewer posts from the rider's account, starting with "Reviewer". Only the ChatGPT reviewer's clearance of the exact commit counts for a merge: the rider decided that a clean Codex review alone is not enough.
+**Two reviewers:** Codex starts when a pull request is opened or marked ready, or by commenting `@codex review`. It follows `AGENTS.md`. The ChatGPT reviewer posts from the rider's account, starting with "Reviewer". Its clearance is welcome but no longer required: the rider decided on 2026-12-30 that a clean Codex review of the exact commit is enough.
 
 ## 5. Build, test, publish
 
@@ -90,12 +92,17 @@ python3 test/browser.py
 
 **Releasing**
 - Every change goes through a pull request. Never push to `main`.
-- The developer may merge only when all three are true: the reviewer has cleared that exact commit, the developer agrees, and it holds only what the rider suggested or approved. New commits need a new clearance. If anything is unclear, ask.
+- **Review loop:** run the tests, open the pull request, then wait for Codex's review and GitHub Actions. Resolve the material findings, push, rerun the tests and comment `@codex review`. Repeat until no material findings remain.
+- **The developer may merge** only when all of these are true. The rider gave standing approval on 2026-12-30, so no separate OK is needed.
+  - Codex's review of the latest commit, not an earlier one, is clean. New commits need a new review.
+  - All tests and GitHub Actions pass on that same commit.
+  - The developer agrees, and it holds only what the rider suggested or approved. If anything is unclear, ask.
+  - The timing rule below is met.
 - The exception for Versions 12 to 14 was for that night only.
 - Never merge shortly before or during a ride or run. Ask the rider for the usual times, and ask whether the day's workout is done before every release.
 
 **Reviewer**
-- ChatGPT reviews independently in Issue #1 and the pull requests, about hourly.
+- ChatGPT may also review independently, in Issue #1 and the pull requests. Its open findings are resolved like Codex's.
 - Its comments come from the rider's GitHub account, and the developer's may too. Start developer comments with "Developer (Claude):" and never treat your own comment as a clearance.
 - Read the newest comments before development, and again right before posting, in a separate step.
 - Findings are claims to verify: reproduce each with a failing test, fix it, then reply with the commit, what changed, test results and what is untested.
