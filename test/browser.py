@@ -698,6 +698,22 @@ async def stay_awake_hum_only_in_a_run_and_watch_only(b):
     await p.end(); assert not await p.js('!!__hum'), 'the hum goes on after the run'; await p.c.close()
     p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(5, strapOnly=True); assert await p.js(on), 'no hum in Watch only'; await p.js("document.querySelector('#oStay').click()"); await p.ride(2, strapOnly=True); assert not await p.js('!!__hum'), 'switching it off does nothing'; await p.c.close()
     p = await Page().open(b); await p.start(STEADY); await p.ride(10); assert not await p.js('!!__hum'), 'a hum in a ride that controls the trainer'; await p.js('__hide(true)'); await p.wait(500); assert await paused(p); return p
+async def nap(p, secs):
+    """The page sleeps and all late heartbeats come in before any timer runs"""
+    await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.set_system_time(await p.js('n => new Date(Date.now() + n).toISOString()', secs * 1000 - 1000)); await p.js('__wakeUp()')
+@test
+async def run_speed_advice_from_before_a_sleep_is_gone(b):
+    """Also in the same step and with heart rate back at once. Shown, still to be spoken, up and down"""
+    for word, o in (('Speed up', {}), ('Slow down', {'hr': 200})):   # slow down: heart rate over the limit
+        p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195)
+        assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, **o) and word in await p.text('tell'), f'test set-up: no {word}'; await p.js('window.__said.length = 0; speechSynthesis.cancel = () => { __said.length = 0; }'); step = await p.text('stepName')
+        await nap(p, 8); assert not await p.seen('tell'), f'still says {word} after a sleep'; await run(p, 5, w=0); assert not await p.seen('tell') and await p.js('__said') == [] and await p.text('stepName') == step, await p.js('__said'); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195); await p.js("() => { const w = setTimeout; window.setTimeout = (f, ms, ...a) => ms === 1100 ? (window.__speak = f, 0) : w(f, ms, ...a); }")
+    assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, hr=200); await p.js('window.__said.length = 0'); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 8000).toISOString()')); await p.js('__speak()'); assert await p.js('__said') == [], 'an overdue timer spoke old advice'; return p
+@test
+async def run_step_told_just_before_a_sleep_is_told_again(b):
+    p = await Page().open(b); await pick_run(p, [PACE(100, 2.2, 2.2), PACE(1200, 2.7, 2.7)]); await p.p.click('#rides button'); await start_run(p, pod=False, runMin=None, runHr=190, runHard=195); await run(p, 101, w=0); assert await p.seen('tell') and 'step 2 of 2' in await p.text('tell'), await p.text('tell'); await p.js('window.__said.length = 0')
+    await nap(p, 20); assert not await p.seen('tell'); await run(p, 6, w=0); said = await p.js('__said'); assert await p.seen('tell') and 'step 2 of 2' in await p.text('tell') and len(said) == 1 and '6.0' in said[0], said; return p
 @test
 async def another_app_during_a_pause_adds_nothing(b):
     p = await Page().open(b); await start_run(p); await run(p, 30); await p.p.click('#pause'); await p.wait(); e = await p.text('nE'); await other_app(p, 120); assert await paused(p) and await p.text('nE') == e; return p
