@@ -1078,16 +1078,19 @@ async function begin(from) {
 const clockRuns = () => !opt.auto && R.el > 0 && !R.held;
 function poll() {
   if (!R || R.over) return; const now = Math.floor(Date.now() / 1000), n = now - lastSec; if (n <= 0) return; lastSec = now;
-  if (n > 5) { hear(`page stood still ${n}s`); R.slept = (R.slept || 0) + n; if (R.s.run && R.riding) dropCues(); }
+  if (n > 5) { hear(`page stood still ${n}s`); R.slept = (R.slept || 0) + n; if (R.s.run && R.riding) dropCues(n); }
   if (n > 5 && (R.riding || clockRuns()) && !R.held) { if (!watching()) hold('The phone stopped the app for a while, so it paused.', n); else if (R.s.run && n <= LONGEST_NAP) catchUp(n - 1); else note(`The page stood still for ${n} s. The clock did not count that time`); }
   for (let i = 0; i < (n <= 5 ? n : 1); i++) second(); draw(); if (R && !R.over && (zoom === 0 || R.el % 5 === 0)) chart();
 }
 /* The belt goes on while the phone lets the page sleep, so a run's clock and steps go on too. Every missed second gets a line without
    measurements. Silent: only the step the runner is in now is told, a few seconds later, when the late heartbeats are in */
 /* What was said before the page slept rests on old readings. "Speed up" and "Slow down" go, and need a new reason. What a step asks for still
-   counts, so if that was on the screen or waiting for heart rate, it is looked at again */
-function dropCues() {
-  const step = R.cueWait || (!$('tell').hidden && $('tell').classList.contains('step')); unsure(); untell(); R.cueWait = false; if (step) R.tellAt = R.el + 3;
+   counts, so if it was told in the last 15 s before the sleep, or waited for heart rate, it is looked at again. By the time it was told and not by the
+   screen, because the timer that takes it off the screen may run before this. n: seconds asleep */
+function dropCues(n) {
+  const said = R.said, recent = said && said.i === R.i && Date.now() - n * 1000 - said.at < 15000, step = R.cueWait || recent;
+  if (recent && said.up) R.up = true;   // nobody knows if the runner did it: unsure() has to count with that
+  unsure(); untell(); R.said = null; R.cueWait = false; if (step) R.tellAt = R.el + 3;
 }
 const LONGEST_NAP = 3600; let napping = false;
 function catchUp(n) {
@@ -1328,7 +1331,7 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
 }
@@ -1361,7 +1364,7 @@ const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effor
 function tellStep() {
   unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
-  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up;
+  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up; R.said = { i: R.i, at: Date.now(), up };
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
   speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`, up ? () => R?.up && upHolds() : null);
 }
@@ -1373,7 +1376,7 @@ function tellHold() {
 }
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); const at = Date.now(); speak.timer = setTimeout(() => { if (Date.now() - at < 3000 && (!still || still())) speechSynthesis.speak(u); }, 1100); } catch {} };
 const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
-$('tell').onclick = () => { tapped(); untell(); };
+$('tell').onclick = () => { tapped(); if (R) R.said = null; untell(); };
 /* A run uses the same screen with other tiles: pace from the speed typed in, and the foot pod */
 function drawRun(hr) {
   const c = stepsPerMin(podCadence()), t = (id, v) => { $(id).textContent = v; };
