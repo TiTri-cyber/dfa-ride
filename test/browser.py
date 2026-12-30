@@ -1,7 +1,7 @@
 """Browser tests for DFA Ride, with a pretend trainer and strap and a clock that is moved by hand.
 Run: python3 test/browser.py [index.html] [only these tests, by part of the name]
 Needs: pip install playwright, and Chromium (python3 -m playwright install chromium, or set CHROME to its path)."""
-import asyncio, csv, glob, io, os, sys
+import asyncio, csv, glob, io, math, os, sys
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); ARGS = sys.argv[1:]
 PAGE = next((a for a in ARGS if a.endswith('.html')), os.path.join(HERE, '..', 'index.html')); ONLY = [a for a in ARGS if not a.endswith('.html')]
@@ -533,7 +533,7 @@ async def run_without_stryd_says_speed_up(b):
 @test
 async def run_never_says_speed_up_on_a_bad_heart_rate(b):
     """Heart rate jumps over the limit in the second of the decision, is lost while the voice is about to speak, or is lost or too high while the advice is on the screen"""
-    async def ready(): p = await Page().open(b); await start_run(p, pod=False, at1=200); await p.ride(585, strapOnly=True, hr=130); return p
+    async def ready(): p = await Page().open(b); await start_run(p, pod=False, at1=260, target=.8, floor=.6); await p.ride(585, strapOnly=True, hr=130); return p
     async def before(t, p):   # to just before that second, also when a real one slips in
         while secs(await p.text('nE')) < t: await p.ride(1, strapOnly=True, hr=130)
     p = await ready(); await before(598, p); await p.ride(12, strapOnly=True, hr=155); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'speed up at 155 with a limit of 150'; await p.c.close()
@@ -621,7 +621,7 @@ async def plan_instead_of_dfa_takes_back_dfa_advice(b):
     async def apply(p, **f):
         await p.js("([f, off]) => { document.querySelector('#editBtn').click(); for (const k in f) document.querySelector('#' + k).value = f[k]; if (off) document.querySelector('#eD0').checked = false; document.querySelector('#eApply').click(); }", [f, not f]); assert not await p.seen('edit'), await p.text('eErr')
     for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_target': 1.2})):
-        p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True); assert n and what in await p.text('tell') and 'DFA' in await p.text('tell'), (what, await p.text('tell'))
+        p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210, **({'target': .8, 'floor': .6} if at1 == 200 else {})); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True); assert n and what in await p.text('tell') and 'DFA' in await p.text('tell'), (what, await p.text('tell'))
         if spoken: await p.wait(1500)
         said = await p.js('__said.length'); await apply(p, **f); assert not await p.seen('tell'), (what, f, 'old advice is still on the screen'); await p.wait(1500); assert await p.js('__said.length') == said, (what, f, 'old advice was spoken after it was taken back'); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False, runHr=105); assert await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); await apply(p); assert await p.seen('tell') and 'over your limit of 105' in await p.text('tell'), 'the heart rate warning went with it'; await p.c.close()
@@ -831,6 +831,17 @@ async def core_layout(b):
             assert m['over'] == 0 and m['cut'] <= 0, (mode, name, m); assert name == 'small' or max(m['chart'], m['above']) <= m['dock'] + 1, (mode, name, m)
         if mode == 'monitor': assert await p.js('__cmds.length') == 0; await p.c.close()
     return p
+
+@test
+async def a_short_dip_in_heart_rate_never_asks_for_more(b):
+    # one dip of 20 s in a steady, hard effort: DFA stays high for two minutes, but neither the voice nor the bike goes up because of it
+    async def dip(p, secs, **o):
+        for i in range(secs): await p.ride(1, hr=125, hard=30 * math.sin(math.pi * (i + .5) / 20) if 0 <= i < 20 else 0, **o)
+    p = await Page().open(b); await start_run(p, pod=False, target=.75, floor=.5, runHr=170); await p.ride(560, strapOnly=True, hr=125, hard=0); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
+    await dip(p, 100, strapOnly=True); assert await p.text('rawLab') == 'Lifted by a short change in heart rate' and float(await p.text('a1')) > 1.1, (await p.text('rawLab'), await p.text('a1')); await p.shot('run-lifted')
+    await p.ride(60, strapOnly=True, hr=125, hard=0); assert await p.js('__said.length') == 0, await p.js('__said'); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
+    await p.end(); r = [x for x in await p.rows() if x['dfa_a1']]; high = [x for x in r if float(x['dfa_a1']) > 1.1]; assert len(high) > 80 and all(float(x['dfa_without']) < .95 for x in high), (len(high), max(x['dfa_without'] for x in high)); assert await p.js('__cmds.length') == 0; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY, target=.8, floor=.5); await p.ride(700, hr=125, hard=0); w = await p.asked(); await dip(p, 130); again = await p.asked(); await p.end(); r = await p.rows(); assert again <= w and any('not clearly above' in x['status'] for x in r), (w, again, [x['status'] for x in r[-130::10]]); return p
 
 async def main():
     global bad
