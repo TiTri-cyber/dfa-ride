@@ -468,6 +468,40 @@ async def back_does_nothing_during_a_ride(b):
     for _ in range(2): await p.js('history.back()'); await p.p.wait_for_function("!document.querySelector('#card').hidden"); await p.shot('back'); await p.ride(5); assert await p.seen('ride') and not await paused(p); await p.js("document.querySelector('#card').click()")
     assert secs(await p.text('nE')) >= n + 9; return p
 
+# ---- the file for Garmin ----
+async def fit(p, button):
+    """The file for Garmin: its name and the numbers in its session message (18)"""
+    async with p.p.expect_download() as d: await p.p.click(button)
+    d = await d.value; b = open(await d.path(), 'rb').read(); assert b[8:12] == b'.FIT' and int.from_bytes(b[4:8], 'little') == len(b) - 16, b[:14]; i, defs, last = 14, {}, None
+    while i < len(b) - 2:
+        h = b[i]; i += 1
+        if h & 64:
+            n, k = int.from_bytes(b[i + 2:i + 4], 'little'), b[i + 4]; f = [(b[i + 5 + 3 * j], b[i + 6 + 3 * j]) for j in range(k)]; i += 5 + 3 * k
+            if h & 32: k = b[i]; f += [(-1, b[i + 2 + 3 * j]) for j in range(k)]; i += 1 + 3 * k
+            defs[h & 15] = n, f
+        else:
+            m = {}; n, f = defs[h]
+            for num, size in f: m[num] = int.from_bytes(b[i:i + size], 'little'); i += size
+            if n == 18: last = m
+    return d.suggested_filename, last
+@test
+async def run_can_be_saved_for_garmin(b):
+    """At the end and from the setup page. It never passes for the saved copy: that is the CSV"""
+    p = await Page().open(b); await start_run(p); await run(p, 60); await p.p.click('#pause'); await p.wait(); await run(p, 20); await p.p.click('#pause'); await p.wait(); await run(p, 40); await p.end(); await p.shot('done-run')
+    name, s = await fit(p, '#fit'); assert name.startswith('dfa-run-20') and name.endswith('.fit'), name; assert s[5] == 1 and s[6] == 1 and s[20] == 213, s; assert 96 <= s[8] / 1000 <= 106 and s[7] - s[8] >= 14000, (s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5, s[9]
+    assert 'connect.garmin.com' in await p.text('fitNote') and 'watch recorded the same run' in await p.text('fitNote'); await p.shot('done-run-saved'); await p.p.click('#again'); await p.shot('kept-run'); assert (await fit(p, '#keptFit'))[1] == s
+    await p.p.click('#go'); assert 'CSV has not been saved yet' in await p.text('eraseText'), await p.text('eraseText'); return p
+@test
+async def garmin_note_tells_what_the_distance_lacks(b):
+    p = await Page().open(b); await start_run(p, pod=False); await run(p, 40, w=0); await p.p.click('#stop'); await p.p.click('#yes'); await p.wait(7000); _, s = await fit(p, '#fit'); assert 9 not in s and 'There is no distance' in await p.text('fitNote'), await p.text('fitNote'); await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 3, w=0); await run(p, 40); await p.p.click('#stop'); await p.p.click('#yes'); await p.wait(7000); _, s = await fit(p, '#fit'); t = await p.text('fitNote'); assert 124 not in s and 'The distance is not complete' in t and 'short lap' in t, (s, t); await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 30); await run(p, 40, w=0); await p.end(); _, s = await fit(p, '#fit'); t = await p.text('fitNote'); assert 9 in s and 124 not in s and 'The distance is not complete' in t, (s, t); await p.shot('fit-incomplete'); return p
+@test
+async def ride_can_be_saved_for_garmin(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(60); await p.end(); name, s = await fit(p, '#fit'); assert name.startswith('dfa-ride-20') and s[5] == 2 and s[6] == 6 and 9 not in s and s[16] > 60 and s[20] > 30, (name, s); assert 'asleep' not in await p.text('fitNote')
+    p2 = await Page().open(b); await p2.start(STEADY, mode='monitor', trainer=False); await p2.ride(40, strapOnly=True); await p2.p.clock.fast_forward(120000); await p2.ride(40, strapOnly=True); n = secs(await p2.text('nE')); await p2.end(); _, s = await fit(p2, '#fit'); assert abs(s[8] / 1000 - n) <= 2 and s[7] - s[8] > 100000, (n, s[7], s[8]); assert 'That time is not counted' in await p2.text('fitNote'), await p2.text('fitNote'); await p2.c.close()
+    await p.p.click('#again'); await p.p.click('#demo'); await p.wait(9000); await p.end(); assert await p.seen('csv') and not await p.seen('fit'), 'a pretend ride can be sent to Garmin'; return p
+
 # ---- treadmill run ----
 async def start_run(p, pod=True, trainer=False, at1=165, **f):
     await p.js("n => { window.__r = new Rider(n); window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } }); }", at1)
@@ -716,6 +750,11 @@ async def run_dfa_is_there_after_another_app(b):
         await other_app(p, secs); assert await p.seen('a1') and await p.text('a1') != '--', f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
         assert 'No heart rate' not in await p.text('warn'), await p.text('warn'); await run(p, 10)
     assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
+@test
+async def garmin_file_after_another_app(b):
+    """The file, the app's clock and the distance agree after the page slept, once within the hour that the clock catches up"""
+    p = await Page().open(b); await start_run(p); await run(p, 60); await other_app(p, 90); await run(p, 40); n = secs(await p.text('nE')); await p.end(); await p.shot('fit-after-sleep'); _, s = await fit(p, '#fit'); t = await p.text('fitNote')
+    assert abs(s[8] / 1000 - n) <= 2 and s[7] == s[8], (n, s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5 and 'asleep for 1:' in t and 'estimate' in t and 'probably longer' not in t, (s[9], t); return p   # a real second may slip in before the pod's first reading: then the page rightly says that one is missing
 @test
 async def run_beats_lost_in_another_app_count_down_honestly(b):
     p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await p.seen('a1'), left
