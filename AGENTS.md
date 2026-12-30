@@ -18,12 +18,12 @@ Report only defects that affect correctness, reliability, rider safety, data int
 - After flat road (resistance released), watts return only with fresh heart rate and cadence, and after the trainer confirmed flat road.
 - Two minutes without heart rate, or 20 seconds without confirmation, pauses a controlled ride until the rider taps Resume. Stopping, pedaling or reconnecting must not reset or bypass that.
 - Limits hold in every mode and at every sensitivity: DFA floor, heart rate limits, power limits. A control mode never comes back by itself.
-- On endurance steps with a power target, DFA and heart rate drift only warn. Only the rider's tap lowers the power for them, and nothing raises it because of them. The heart rate cap and ceiling of these steps are in `HANDOFF.md` section 6.
+- On endurance steps with a power target, DFA, heart rate drift and power over the target only warn. Only the rider's tap lowers the power for them, and nothing raises it because of them. The heart rate cap and ceiling of these steps are in `HANDOFF.md` section 6.
 - CORE temperature is only shown and recorded.
 
 ### DFA and advice
 - DFA uses only unbroken heartbeats. Lost or late beats, artifacts and gaps are never hidden or counted as good data.
-- More power, or "speed up", needs a current reading that is valid and high enough, also without its worst stretch (`dfa_without`).
+- More power, or "speed up", needs a current reading that is valid and high enough, also without its worst stretch (`dfa_without`). On an endurance step of a run, "speed up" needs measured power under the planned watts too: a high DFA alone, or missing data, never asks for more.
 - Advice and queued speech are withdrawn when their reason goes: signal lost, limit reached, goal changed, step changed, Pause, End, or the page slept.
 
 ### Time and recording

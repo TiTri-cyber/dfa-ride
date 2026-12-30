@@ -35,6 +35,14 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #18 | Drift over the heart rate cap stayed allowed when the current DFA without its worst stretch fell under the floor | cap: and right now, not only over the last minute |
 | #18 | A new breach of the heart rate ceiling waited for the pause after another warning | ceiling: a new breach warns at once, run: the ceiling does not wait for other advice |
 | #18 | "Slow down" for drift or heart rate in a run stayed when its reason was gone | `run_drift_says_slow_down`, `run_cap_and_ceiling` |
+| #19 | "Speed up" for low power stayed on the screen when DFA or drift no longer allowed it | run: "speed up" stands only while DFA and drift would still allow it, `run_never_says_speed_up_on_a_bad_heart_rate` |
+| #19 | One heart rate reading under the cap let the watts go up while the ten-second average was over it (since #18) | guard: one beat under the cap does not raise the watts |
+| #19 | Power from before the page slept counted for "power too high" in Watch only | `endurance_power_over_target_warns` |
+| #19 | A new heart rate warning came after heart rate was under the cap again (since #18) | cap: no warning after heart rate has recovered |
+| #19 | "Speed up" stayed with heart rate within 5 beats of the limit, where it would not be given | `run_never_says_speed_up_on_a_bad_heart_rate` |
+| #19 | "Power too high" held up a new warning in a run: heart rate cap, DFA floor, drift or DFA under the goal | run: "power too high" delays no other warning |
+| #19 | Heart rate from before the page slept counted for the cap and the ceiling (since #18) | `run_heart_rate_from_before_a_sleep_does_not_count` |
+| #19 | The ceiling of an endurance step did not come down from the hard limit after a hard step, only the cap (since #18) | ceiling: after a hard step it comes down from the hard limit too |
 
 ## Accepted limits
 
@@ -43,7 +51,8 @@ Known and accepted for now, for observing only. The full list with the reasons i
 - After Version 15.4 a dip in heart rate can still, rarely, cause a wrong rise, and can hide a DFA under the floor for up to two minutes.
 - If the value without the worst stretch is missing, `least()` falls back to the plain DFA. This **must** be fixed before any trainer control on real equipment.
 - The goal buttons on the main screen do not take back DFA advice given for the old goal.
-- Treadmill advice does not check a planned step's watt range.
+- Power advice needs planned watts. A run step planned as a speed or heart rate has none.
+- "Speed up" for low power accepts a DFA that is only fine, so near that line a dip in heart rate can decide it. It never asks for more than the planned power.
 - The app does not say when a foot pod offers no speed and cadence.
 - After a hard step, the heart rate limits of the next easy or endurance step come down from the hard limit over three minutes. This is on purpose (`fadedLimit`).
 - A ride that controls the trainer pauses when another app is opened. This is on purpose.
