@@ -1284,7 +1284,7 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
 }
@@ -1315,7 +1315,7 @@ const effort = s => { const n = s.mph ? [beltFor(s.mph)] : (s.aim?.match(/[\d.]+
 const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effort(s), b = R.belt; return !a ? s.hard ? 'faster' : 'easier' : !b || a.unit !== b.unit ? 'faster' : a.v <= b.lo ? 'easier' : a.v < b.hi ? 'maybe' : 'faster'; };
 /* What to set the belt to when a step begins. A faster one waits until heart rate is there and under the limit, like any "Speed up" */
 function tellStep() {
-  unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
+  R.dfaSaid = false; unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
   box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up;
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
@@ -1328,7 +1328,7 @@ function tellHold() {
   note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`${most ? `Go no faster than ${belt ? belt.toFixed(1) : what.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}` : 'Hold your speed'}. ${why}.`);
 }
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
-const untell = () => { if (R) R.up = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
+const untell = () => { if (R) R.up = R.dfaSaid = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
 $('tell').onclick = () => { tapped(); untell(); };
 /* A run shows only the two times as tiles, so the graph can be large. Heart rate and watts are lines on it. Speed and cadence are recorded, not shown.
    Without the tile, a heart rate that stops coming in has to be said in words */
@@ -1528,7 +1528,7 @@ function openEditor() {
   $('eUpRow').hidden = watching(); $('eUp').checked = R.s.mode === 'full'; editor(true); $('edit').scrollIntoView({ block: 'start' });
 }
 function applyEditor() {
-  const run = R.s.run, v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
+  const run = R.s.run, before = [R.steps[R.i].dfa, R.s.target, R.s.floor].join(), v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
   for (const [f, name] of editList()) { const el = $('e_' + f), n = Number(el.value); if (el.value === '' || !(n >= Number(el.min) && n <= Number(el.max))) return bad(`${name} should be ${el.min} to ${el.max}.`, el); v[f] = n; }
   if (v.min >= v.max) return bad('The lowest power must be under the highest power.', $('e_min'));
   if (v.floor >= v.target) return bad('The "never stay below" number must be under the DFA target.', $('e_floor'));
@@ -1550,7 +1550,10 @@ function applyEditor() {
     if (s.dur !== durs[i]) { s.dur = durs[i]; said.push(`step ${i + 1} is ${left(s.dur)}`); }
     const d = $('eD' + i).checked; if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? 'follows DFA' : run ? 'follows the plan' : 'holds its planned power'}`); if (i === R.i) { c.reset(R.rode); if (run) R.coach.reset(R.el); } }
   });
-  if (run) { R.upLimit = runTop(); takeBack(); }   // a lower limit counts at once for what is on the screen
+  if (run) {   // what is on the screen, or about to be spoken, has to fit the new settings at once
+    R.upLimit = runTop(); takeBack();
+    if (R.dfaSaid && [R.steps[R.i].dfa, R.s.target, R.s.floor].join() !== before) { untell(); note('Speed advice taken back: the settings changed'); }   // advice from DFA only. A heart rate warning or a planned step stays
+  }
   if (said.length) note(`You: ${said.join(', ')}`);
   editor(false); draw(); chart(); scrollTo(0, 0);
 }

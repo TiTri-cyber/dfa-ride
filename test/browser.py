@@ -582,6 +582,17 @@ async def options_during_a_run(b):
     for name, w, h in (('landscape', 845, 390), ('portrait', 390, 733)): await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.shot('run-gear-' + name); await p.p.click('#editBtn'); assert await p.seen('edit'), name; await p.p.click('#eCancel'); await p.js('scrollTo(0, 0)')
     await p.p.click('#editBtn'); await fill(eM0=20); await run(p, 1); assert secs(await p.text('nL')) < 1200, await p.text('nL'); assert await p.js('__cmds.length') == 0; return p
 @test
+async def plan_instead_of_dfa_takes_back_dfa_advice(b):
+    """Review of #11: DFA advice stayed on the screen, and could still be spoken, after the runner chose the plan for this step. A warning about heart rate and a planned step stay"""
+    async def apply(p, **f):
+        await p.js("([f, off]) => { document.querySelector('#editBtn').click(); for (const k in f) document.querySelector('#' + k).value = f[k]; if (off) document.querySelector('#eD0').checked = false; document.querySelector('#eApply').click(); }", [f, not f]); assert not await p.seen('edit'), await p.text('eErr')
+    for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_target': 1.2})):
+        p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True); assert n and what in await p.text('tell') and 'DFA' in await p.text('tell'), (what, await p.text('tell'))
+        if spoken: await p.wait(1500)
+        said = await p.js('__said.length'); await apply(p, **f); assert not await p.seen('tell'), (what, f, 'old advice is still on the screen'); await p.wait(1500); assert await p.js('__said.length') == said, (what, f, 'old advice was spoken after it was taken back'); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False, runHr=105); assert await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); await apply(p); assert await p.seen('tell') and 'over your limit of 105' in await p.text('tell'), 'the heart rate warning went with it'; await p.c.close()
+    p = await Page().open(b); await pick_run(p, [PACE(1200, 2.5, 2.9), PACE(300, 2.2, 2.5)]); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 2); assert await p.seen('tell'); await apply(p); assert await p.seen('tell') and 'step 1 of 2' in await p.text('tell'), 'the planned step went with it'; return p
+@test
 async def options_during_a_ride_still_apply(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(20); await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert 'Change this ride' in t and 'Ride options' in t and 'this run' not in t, t; assert await p.js("document.querySelectorAll('#eFields input').length") == 8
     await p.p.fill('#e_hrcap', '135'); await p.p.fill('#e_max', '150'); await p.p.click('#eApply'); assert not await p.seen('edit') and 'Easy heart rate limit 135' in await p.text('log') and 'Highest DFA power 150' in await p.text('log'), await p.text('log'); return p
