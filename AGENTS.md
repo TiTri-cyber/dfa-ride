@@ -18,6 +18,7 @@ Report only defects that affect correctness, reliability, rider safety, data int
 - After flat road (resistance released), watts return only with fresh heart rate and cadence, and after the trainer confirmed flat road.
 - Two minutes without heart rate, or 20 seconds without confirmation, pauses a controlled ride until the rider taps Resume. Stopping, pedaling or reconnecting must not reset or bypass that.
 - Limits hold in every mode and at every sensitivity: DFA floor, heart rate limits, power limits. A control mode never comes back by itself.
+- On endurance steps with a power target, DFA and heart rate drift only warn. Only the rider's tap lowers the power for them, and nothing raises it because of them. The heart rate cap and ceiling of these steps are in `HANDOFF.md` section 6.
 - CORE temperature is only shown and recorded.
 
 ### DFA and advice

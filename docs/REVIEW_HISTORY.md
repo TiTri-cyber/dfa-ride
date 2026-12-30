@@ -42,4 +42,4 @@ Known and accepted for now, for observing only. The full list with the reasons i
 - Treadmill advice does not check a planned step's watt range.
 - The app does not say when a foot pod offers no speed and cadence.
 - A ride that controls the trainer pauses when another app is opened. This is on purpose.
-- Two browser tests fail now and then because of timing: `ridden_and_to_go` and `auto_pause_off_standing_still_never_earns_a_raise`. Repeat them alone before calling it a defect.
+- Three browser tests fail now and then because of timing: `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`. Repeat them alone before calling it a defect.
