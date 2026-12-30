@@ -776,7 +776,7 @@ class Coach {
     if (clean && x.med != null && x.med < x.floor && t - Math.max(this.at, this.changed) >= C.floorWait) return tell(-C.big, `DFA ${x.med.toFixed(2)} is under your floor of ${x.floor.toFixed(2)}.`, 'DFA under your floor.');
     if (x.heart && x.drift != null && x.drift >= x.most && !x.heart.ok && t - this.driftAt >= EASE.driftWait && t - Math.max(this.at, this.changed) >= C.floorWait) { this.driftAt = t; return tell(-C.small, `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.`, 'Heart rate has drifted up.', 'drift'); }
     { const a = strong(); if (a) return a; }
-    const next = Math.max(this.from, this.changed, this.at, this.powAt) + C.wait, good = this.a.filter(Boolean);
+    const next = Math.max(this.from, this.changed, this.at) + C.wait, good = this.a.filter(Boolean);
     if (t < next) { this.text = `Hold this speed. Next check in ${left(next - t)}.`; return null; }
     if (!clean || good.length < C.avg * .85) { this.text = 'Not enough clean heartbeats for speed advice.'; return null; }
     const dfa = mean(good.map(v => v[0])), fine = Math.max(x.floor, x.target - C.band);

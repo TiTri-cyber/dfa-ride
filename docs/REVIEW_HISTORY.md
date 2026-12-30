@@ -40,7 +40,7 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #19 | Power from before the page slept counted for "power too high" in Watch only | `endurance_power_over_target_warns` |
 | #19 | A new heart rate warning came after heart rate was under the cap again (since #18) | cap: no warning after heart rate has recovered |
 | #19 | "Speed up" stayed with heart rate within 5 beats of the limit, where it would not be given | `run_never_says_speed_up_on_a_bad_heart_rate` |
-| #19 | "Power too high" held up a new heart rate cap, DFA floor or drift warning in a run | run: "power too high" delays no other warning |
+| #19 | "Power too high" held up a new warning in a run: heart rate cap, DFA floor, drift or DFA under the goal | run: "power too high" delays no other warning |
 | #19 | Heart rate from before the page slept counted for the cap and the ceiling (since #18) | `run_heart_rate_from_before_a_sleep_does_not_count` |
 | #19 | The ceiling of an endurance step did not come down from the hard limit after a hard step, only the cap (since #18) | ceiling: after a hard step it comes down from the hard limit too |
 
