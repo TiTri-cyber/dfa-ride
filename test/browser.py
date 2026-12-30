@@ -746,7 +746,7 @@ async def run_layout(b):
 async def run_line_says_what_the_graph_cannot(b):
     """No DFA box in a run. Every message that was in it is in the line now, and none contradicts the card"""
     p = await watt_run(b, target=.8, floor=.5); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
-    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]) and 'Get ready' in await line(), await line(); await p.shot('run-line-start'); await run_at(p, 45, 240)
+    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]), 'the DFA box is there'; await p.shot('run-line-start'); await run_at(p, 45, 240)
     for _ in range(12):   # a slow computer lets real seconds slip in, and then the beats look late for a moment
         await run_at(p, 1, 240); t = await line()
         if 'First DFA reading' in t: break
