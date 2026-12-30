@@ -299,12 +299,10 @@ function residual(y, s, n) {
 }
 /* A sudden change of heart rate, such as a dip of a few beats that is over in 20 seconds, can lift DFA for as long as it is in the two
    minutes: at a hard effort the beats around it vary far less than the dip itself. So DFA is also worked out without the quarter of the
-   beats that lifts it most ("without"). The DFA shown stays as it is. Leaving out the highest part lowers any reading a little, usually by
-   under 0.10, so that much is given back. Not when it takes away far more than that: then one stretch did lift DFA, and what is left is
-   about right as it is. Two dips within two minutes, or one much longer than 30 s, still get through */
-const SPARE = .10, LIFTED = .25, lifted = d => d.alpha - d.without >= LIFTED;
-/* What DFA is at least, as the reason to go up (Controller, Coach) */
-const sureDfa = d => d.without == null ? d.alpha : lifted(d) ? d.without : d.without + SPARE;
+   beats that lifts it most ("without"), and that is what must be high enough before anything goes up (Controller, Coach). The DFA shown
+   stays as it is. Leaving out the highest part always lowers it, usually by under 0.10, so the app goes up later than it otherwise would.
+   Two dips within two minutes, or one much longer than 30 s, still get through */
+const lifted = d => d.alpha - d.without >= .25, least = d => d.without ?? d.alpha;   // lifted: for the words on the screen only
 const slope = pts => { const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1])); return pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0); };
 /* sums[i]: running totals of the squares in all boxes of i + 4 beats. Leaves out the boxes that touch the beats from b to b + cut.
    -Infinity: nothing varies outside this stretch */
@@ -370,7 +368,7 @@ class Controller {
     const { t } = x, good = x.dfa && x.dfa.artifacts <= MAX_ARTIFACTS;
     this.hr = (this.hr || []).filter(h => h[0] > t - 60); if (x.hr) this.hr.push([t, x.hr]);
     if (!good) this.clear();                        // never steer on readings from before an interruption
-    else if (t % 5 === 0) this.a.push([t, x.dfa.alpha, x.dfa.artifacts, sureDfa(x.dfa)]);
+    else if (t % 5 === 0) this.a.push([t, x.dfa.alpha, x.dfa.artifacts, least(x.dfa)]);
     this.a = this.a.filter(v => v[0] > t - 60);
     this.med = this.a.length >= 8 ? median(this.a.map(v => v[1])) : null;
     const say = text => { this.text = text; return null; }, since = t - this.changedAt;
@@ -392,8 +390,8 @@ class Controller {
     const need = Math.max(STEP_WAIT_S, S.wait * Math.max(this.wait, err > 0 ? UP_WAIT_S : DOWN_WAIT_S));
     if (since < need) return say(`DFA ${m} is ${err > 0 ? 'above' : 'below'} ${this.target.toFixed(2)}. Checking again in ${left(need - since)}.`);
     if (err < 0) return this.change(-size(err < -.15 ? 5 : 3), t, `DFA ${m} is below ${this.target.toFixed(2)}`, DOWN_WAIT_S);
-    // One short stretch must not be the reason to go up
-    if (median(this.a.map(v => v[3])) <= this.target + S.band) return say(`DFA ${m} is lifted by a short change in heart rate. Holding the power.`);
+    // One short stretch must not be the reason to go up. Every reading of the last minute has to hold without it
+    if (Math.min(least(x.dfa), ...this.a.map(v => v[3])) <= this.target + S.band) return say(`DFA ${m} is not clearly above ${this.target.toFixed(2)} all the time. Holding the power.`);
     // Raising the power needs every signal to be there and in order
     const now = this.hr.filter(h => h[0] > t - 10).map(h => h[1]), old = this.hr.filter(h => h[0] <= t - 40).map(h => h[1]), hr = mean(now);
     const no = Math.max(x.dfa.artifacts, ...this.a.map(v => v[2])) > UP_ARTIFACTS ? 'there were too many bad beats in the last minute to go up'
@@ -718,7 +716,7 @@ class Coach {
   /* x: {t, alpha, without and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA}. Returns {by: mph, why} or null */
   tick(x) {
     const { t } = x, C = { ...COACH, ...SENS[this.sens].run }, keep = (l, v, n) => { l.push(v); while (l.length > n) l.shift(); }, clean = x.alpha != null && x.artifacts <= MAX_ARTIFACTS;
-    keep(this.a, clean ? [x.alpha, x.artifacts, sureDfa(x)] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
+    keep(this.a, clean ? [x.alpha, x.artifacts, least(x)] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
     if (this.sp.length === 10) { const v = mean(this.sp); this.base ??= v; if (Math.abs(v - this.base) >= .25) { this.base = v; this.changed = t; } }
     const tell = (by, why, text) => { this.at = t; this.text = text; return { by, why }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
     this.over = hr != null && x.hr != null && hr > x.limit ? this.over + 1 : 0;
@@ -735,7 +733,7 @@ class Coach {
     if (dfa <= x.target + C.band) { this.text = 'On target. Hold this speed.'; return null; }
     if (t < C.first) { this.text = `Above your goal. Speeding up can wait ${left(C.first - t)}.`; return null; }
     if (mean(good.map(v => v[1])) > UP_ARTIFACTS) { this.text = 'Above your goal, but too many bad beats to speed up.'; return null; }
-    if (mean(good.map(v => v[2])) <= x.target + C.band) { this.text = 'DFA is lifted by a short change in heart rate. Hold this speed.'; return null; }
+    if (Math.min(least(x), mean(good.map(v => v[2]))) <= x.target + C.band) { this.text = 'DFA is not clearly above your goal all the time. Hold this speed.'; return null; }
     const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) { this.text = 'Above your goal, but heart rate is close to your limit.'; return null; }
     if (x.stale || x.hr > x.limit - 5) { this.text = x.stale ? 'Above your goal, but heart rate is not fresh.' : 'Above your goal, but heart rate is close to your limit.'; return null; }   // averages hide what happens this second
     if (hr - mean(minute.slice(0, 20)) > 3) { this.text = 'Above your goal, but heart rate is still rising.'; return null; }
