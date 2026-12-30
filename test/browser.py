@@ -538,7 +538,7 @@ async def run_never_says_speed_up_on_a_bad_heart_rate(b):
     async def ready(): p = await Page().open(b); await start_run(p, pod=False, at1=260, target=.8, floor=.6); await p.ride(585, strapOnly=True, hr=130); return p
     async def before(t, p):   # to just before that second, also when a real one slips in
         while secs(await p.text('nE')) < t: await p.ride(1, strapOnly=True, hr=130)
-    p = await ready(); await before(598, p); await p.ride(12, strapOnly=True, hr=155); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'speed up at 155 with a limit of 150'; await p.c.close()
+    p = await ready(); await before(598, p); await p.ride(12, strapOnly=True, hr=155); assert not any('Speed up' in x for x in await p.js('__said')) and 'Speed up' not in await p.text('log'), 'speed up at 155 with a limit of 150'; assert 'over your ceiling' in await p.text('log'), await p.text('log'); await p.c.close()   # after ten seconds over the ceiling it says slow down
     for what in ('voice', 'screen', 'limit'):
         p = await ready(); assert await p.until(110, lambda: p.seen('tell'), 1, strapOnly=True, hr=130), await p.text('why')
         if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == 0, 'spoken after the strap lost the skin'
@@ -895,15 +895,20 @@ async def endurance_late_drift_up_to_the_ceiling(b):
 @test
 async def run_cap_and_ceiling(b):
     p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(120, strapOnly=True, hr=153); assert not await p.seen('tell') and 'back off in' in await p.text('why'), await p.text('why'); await p.ride(60, strapOnly=True, hr=153); assert 'over your limit of 150' in await p.text('tell'), await p.text('tell'); await p.c.close()
-    p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(12, strapOnly=True, hr=160); assert 'over your ceiling of 156' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0; return p
+    p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(12, strapOnly=True, hr=160); assert 'over your ceiling of 156' in await p.text('tell'), await p.text('tell'); await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); assert not await p.seen('tell'), 'stays without heart rate'; assert await p.js('__cmds.length') == 0; return p
 @test
 async def run_drift_says_slow_down(b):
     """Stryd's watts stay the same and heart rate climbs"""
     p = await Page().open(b); await start_run(p, at1=400, target=.7, floor=.5)
     async def go(n, hr):
         for _ in range(n): await p.js("hr => { __sec({ strapOnly: true, hr }); __pod(213, 5.4, 84); }", hr); await p.wait(1000)
-    await go(905, 125); assert 'Drift +0.0%' in await p.text('why'), await p.text('why'); await go(330, 135); await p.end(); r = await p.rows()
-    assert 'Heart rate has drifted up' in await p.text('log2') and max(float(x['hr_drift_pct'] or 0) for x in r) > 5 and r[-1]['endurance_step'] == '1', await p.text('log2'); return p
+    await go(905, 125); assert 'Drift +0.0%' in await p.text('why'), await p.text('why')
+    async def told(): return await p.seen('tell') and 'drifted' in await p.text('tell')
+    for _ in range(330):
+        await go(1, 135)
+        if await told(): break
+    assert await told(), await p.text('why'); await p.p.click('#editBtn'); await p.p.fill('#e_drift', '15'); await p.p.click('#eApply'); assert not await p.seen('tell'), 'still says slow down with a higher drift limit'; n = await p.js('__said.length'); await p.wait(1500); assert await p.js('__said.length') == n, 'spoken after it was taken back'; await p.end(); r = await p.rows()
+    assert 'Heart rate has drifted up' in await p.text('log2') and max(float(x['hr_drift_pct'] or 0) for x in r) >= 5 and r[-1]['endurance_step'] == '1', await p.text('log2'); return p
 @test
 async def endurance_warning_goes_with_its_reason(b):
     p = await guide(b, 'full', floor=.9); await p.p.click('#skip'); await p.ride(460, hr=125, hard=0); assert await p.seen('ask'), await p.text('why')

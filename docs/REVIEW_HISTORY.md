@@ -33,6 +33,8 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #14 | A short dip in heart rate raised DFA and with it the power or speed advice | `a_short_dip_in_heart_rate_never_asks_for_more`, dip: |
 | #18 | The heart rate ceiling of endurance steps warned only after about 28 seconds in a run or Watch only | ceiling: within ten seconds, `run_cap_and_ceiling` |
 | #18 | Drift over the heart rate cap stayed allowed when the current DFA without its worst stretch fell under the floor | cap: and right now, not only over the last minute |
+| #18 | A new breach of the heart rate ceiling waited for the pause after another warning | ceiling: a new breach warns at once, run: the ceiling does not wait for other advice |
+| #18 | "Slow down" for drift or heart rate in a run stayed when its reason was gone | `run_drift_says_slow_down`, `run_cap_and_ceiling` |
 
 ## Accepted limits
 

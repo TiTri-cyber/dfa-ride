@@ -734,17 +734,17 @@ class Coach {
     const { t } = x, C = { ...COACH, ...SENS[this.sens].run }, keep = (l, v, n) => { l.push(v); while (l.length > n) l.shift(); }, clean = x.alpha != null && x.artifacts <= MAX_ARTIFACTS;
     keep(this.a, clean ? [x.alpha, x.artifacts, least(x)] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
     if (this.sp.length === 10) { const v = mean(this.sp); this.base ??= v; if (Math.abs(v - this.base) >= .25) { this.base = v; this.changed = t; } }
-    const tell = (by, why, text) => { this.at = t; this.text = text; return { by, why }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
+    const tell = (by, why, text, key) => { this.at = t; this.text = text; return { by, why, key }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
     this.over = hr != null && x.hr != null && hr > x.limit ? this.over + 1 : 0;
     if (x.heart) {
-      this.over = 0; if (x.heart.act) { if (t - this.at >= C.hrWait) return tell(-C.big, x.heart.text, 'Heart rate over your limit.'); this.text = 'Heart rate over your limit.'; return null; }
+      this.over = 0; if (x.heart.act) { if (x.heart.high ? x.heart.alarm(t, C.hrWait) : t - this.at >= C.hrWait) return tell(-C.big, x.heart.text, 'Heart rate over your limit.', 'heart'); this.text = 'Heart rate over your limit.'; return null; }
     }
     if (this.over >= 20 && t - this.at >= C.hrWait) return tell(-C.big, `Heart rate ${Math.round(hr)} is over your limit of ${x.limit}.`, 'Heart rate over your limit.');
     if (this.over) { this.text = 'Heart rate over your limit.'; return null; }
     if (x.plan != null) { this.text = x.plan; return null; }   // a step that follows the plan, not DFA
     if (x.hr == null) { this.text = 'No heart rate, so no speed advice.'; return null; }
     if (clean && x.med != null && x.med < x.floor && t - Math.max(this.at, this.changed) >= C.floorWait) return tell(-C.big, `DFA ${x.med.toFixed(2)} is under your floor of ${x.floor.toFixed(2)}.`, 'DFA under your floor.');
-    if (x.heart && x.drift != null && x.drift >= x.most && !x.heart.ok && t - this.driftAt >= EASE.driftWait && t - Math.max(this.at, this.changed) >= C.floorWait) { this.driftAt = t; return tell(-C.small, `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.`, 'Heart rate has drifted up.'); }
+    if (x.heart && x.drift != null && x.drift >= x.most && !x.heart.ok && t - this.driftAt >= EASE.driftWait && t - Math.max(this.at, this.changed) >= C.floorWait) { this.driftAt = t; return tell(-C.small, `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.`, 'Heart rate has drifted up.', 'drift'); }
     const next = Math.max(this.from, this.changed, this.at) + C.wait, good = this.a.filter(Boolean);
     if (t < next) { this.text = `Hold this speed. Next check in ${left(next - t)}.`; return null; }
     if (!clean || good.length < C.avg * .85) { this.text = 'Not enough clean heartbeats for speed advice.'; return null; }
@@ -791,14 +791,16 @@ class Drift {
 const CAP = { wait: 150 };
 class HeartCap {
   constructor() { this.reset(); }
-  reset() { this.n = 0; this.hr = []; this.act = this.high = this.ok = false; this.text = ''; this.limit = null; }
+  reset() { this.n = 0; this.hr = []; this.act = this.high = this.ok = false; this.text = ''; this.limit = null; this.highAt = -999; }
+  /* A ceiling warning is due: at once for a new breach, whatever else was just said, and again after a while. New: heart rate was under the cap in between */
+  alarm(t, wait) { if (!this.high || t - this.highAt < wait) return false; this.highAt = t; return true; }
   /* x: {hr (null when lost), cap, ceiling, late: the last third, dfa: is DFA clearly over the floor}. limit: what holds right now. Returns this */
   tick(x) {
     const top = Math.max(x.cap, x.ceiling ?? 0); this.text = '';
     if (x.hr == null) { this.hr = []; this.act = this.high = this.ok = false; this.limit = x.cap; return this; }
     this.hr.push(x.hr); if (this.hr.length > 10) this.hr.shift(); const m = mean(this.hr);
     this.n = m > x.cap ? Math.min(CAP.wait + 60, this.n + 1) : Math.max(0, this.n - 3);
-    this.high = this.hr.length >= 5 && m > top; this.ok = !!x.late && !!x.dfa && m <= top; this.act = this.high || (this.n >= CAP.wait && !this.ok); this.limit = this.act && !this.high ? x.cap : top;
+    this.high = this.hr.length >= 5 && m > top; if (this.hr.length >= 5 && m <= x.cap) this.highAt = -999; this.ok = !!x.late && !!x.dfa && m <= top; this.act = this.high || (this.n >= CAP.wait && !this.ok); this.limit = this.act && !this.high ? x.cap : top;
     if (this.act) this.text = this.high ? `Heart rate ${Math.round(m)} is over your ceiling of ${top}.` : `Heart rate ${Math.round(m)} stayed over your limit of ${x.cap}.`;
     else if (m > x.cap) this.text = this.ok ? `Heart rate is over ${x.cap}. That is fine this late, up to ${top}, while DFA holds.` : `Heart rate is over ${x.cap}. Time to back off in ${left(CAP.wait - this.n)} if it stays there.`;
     return this;
@@ -817,7 +819,7 @@ class Ease {
     if (x.heart?.act && !x.self) this.why.push({ key: 'hr', text: x.heart.text });
     if (this.low >= EASE.dfa) this.why.push({ key: 'dfa', text: `DFA ${x.med.toFixed(2)} is under your floor of ${x.floor.toFixed(2)}.` });
     if (x.drift != null && x.drift >= x.most && !x.heart?.ok) this.why.push({ key: 'drift', text: `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.` });
-    const since = x.t - this.last, due = this.why.find(w => since >= (w.key === 'hr' ? EASE.hrWait : EASE.wait) && (w.key !== 'drift' || x.t - this.driftAt >= EASE.driftWait)); if (!due) return null;
+    const since = x.t - this.last, due = !x.self && x.heart?.alarm?.(x.t, EASE.hrWait) ? this.why.find(w => w.key === 'hr') : this.why.find(w => since >= (w.key === 'hr' ? x.heart.high ? Infinity : EASE.hrWait : EASE.wait) && (w.key !== 'drift' || x.t - this.driftAt >= EASE.driftWait)); if (!due) return null;
     this.last = x.t; if (this.why.some(w => w.key === 'drift')) this.driftAt = x.t; return due;
   }
 }
@@ -1421,7 +1423,7 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, without: R.dfa?.without, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, heart: end ? R.heart : null, drift, most: R.s.drift, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = R.upLimit = runTop(); takeBack(); checkReason(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, without: R.dfa?.without, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, heart: end ? R.heart : null, drift, most: R.s.drift, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!s.guide) { R.ease.clear(); stopEasing(); } else {
     const why = R.ease.tick({ t: R.rode, on: true, hr, heart: R.heart, self: !watch, med: R.c.med, floor: R.c.floor, drift, most: R.c.drift });
     if (R.easing && !R.ease.why.some(x => x.key === R.easing)) { stopEasing(); note('Ease off taken back: the reason is gone'); }
@@ -1560,9 +1562,14 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); R.reason = a.key ?? null; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
-  speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
+  speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : a.key ? () => R?.reason === a.key : null);
+}
+/* "Slow down" for drift, or for the cap or ceiling, stands only as long as its reason */
+function checkReason() {
+  if (!R.reason) return; const on = endurance(R.steps[R.i]), hr = fresh(live.hr, live.hAt, 6), d = R.drift.now;
+  if (hr != null && (R.reason === 'heart' ? on ? R.heart.act : hr > R.upLimit : on && d != null && d >= R.s.drift && !R.heart.ok)) return; untell(); note('Slow down taken back: the reason is gone');
 }
 /* "Speed up" stands only as long as heart rate is there and under the limit. It is looked at again before it is spoken, and every second */
 const upHolds = () => { const hr = fresh(live.hr, live.hAt); return hr != null && hr < R.upLimit; };
@@ -1591,7 +1598,7 @@ const effort = s => { const n = s.mph ? [beltFor(s.mph)] : (s.aim?.match(/[\d.]+
 const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effort(s), b = R.belt; return !a ? s.hard ? 'faster' : 'easier' : !b || a.unit !== b.unit ? 'faster' : a.v <= b.lo ? 'easier' : a.v < b.hi ? 'maybe' : 'faster'; };
 /* What to set the belt to when a step begins. A faster one waits until heart rate is there and under the limit, like any "Speed up" */
 function tellStep() {
-  R.dfaSaid = false; unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
+  R.dfaSaid = false; R.reason = null; unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
   box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up; R.said = { i: R.i, at: Date.now(), up };
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
@@ -1604,7 +1611,7 @@ function tellHold() {
   note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`${most ? `Go no faster than ${belt ? belt.toFixed(1) : what.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}` : 'Hold your speed'}. ${why}.`);
 }
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); const at = Date.now(); speak.timer = setTimeout(() => { if (Date.now() - at < 3000 && (!still || still())) speechSynthesis.speak(u); }, 1100); } catch {} };
-const untell = () => { if (R) R.up = R.dfaSaid = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
+const untell = () => { if (R) { R.up = R.dfaSaid = false; R.reason = null; } clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
 $('tell').onclick = () => { tapped(); if (R) R.said = R.easing = null; untell(); };
 /* A run shows only the two times as tiles, so the graph can be large. Heart rate and watts are lines on it. Speed and cadence are recorded, not shown.
    Without the tile, a heart rate that stops coming in has to be said in words */
@@ -1830,7 +1837,7 @@ function applyEditor() {
     if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? 'follows DFA' : run ? 'follows the plan' : 'holds its planned power'}`); if (i === R.i) { c.reset(R.rode); if (run) R.coach.reset(R.el); } }
   });
   if (run) {   // what is on the screen, or about to be spoken, has to fit the new settings at once
-    R.upLimit = runTop(); takeBack();
+    R.upLimit = runTop(); takeBack(); checkReason();
     if (R.dfaSaid && [R.steps[R.i].dfa, R.s.target, R.s.floor].join() !== before) { untell(); note('Speed advice taken back: the settings changed'); }   // advice from DFA only. A heart rate warning or a planned step stays
   }
   if (said.length) note(`You: ${said.join(', ')}`);

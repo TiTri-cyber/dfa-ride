@@ -162,7 +162,7 @@ python3 test/browser.py
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 16 passes all 257 core checks and all 102 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 16 passes all 259 core checks and all 102 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
 
 **What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
 - Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
