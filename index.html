@@ -162,6 +162,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <label class="check bikeOnly"><input type="checkbox" id="oAuto"> Auto-pause when I stop pedaling</label>
 <label class="check"><input type="checkbox" id="oBuzz"> Vibrate</label>
 <label class="check"><input type="checkbox" id="oVoice"> <span id="voiceText"></span></label>
+<label class="check"><input type="checkbox" id="oStay"> <span id="stayText"></span></label>
 <label class="check"><input type="checkbox" id="oHold"> Hold Back and Next to skip</label>
 <label class="check bikeOnly"><input type="checkbox" id="oExtend"> Keep riding when the last step ends</label>
 <label class="check bikeOnly"><input type="checkbox" id="oBreak"> Hold my watts in ERG after a break of over 30 seconds</label>
@@ -178,7 +179,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 15.1</p>
+<p class="soft">Version 15.2</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -225,30 +226,39 @@ const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
    with every box size from 4 to 16 beats. Boxes overlap, which gives the same average but a steadier number.
    Picking out and repairing bad beats is adapted from Kurbelwerk. */
 const WINDOW_MS = 120000, MAX_GAP_S = 5, LAMBDA = 500, MIN_BEATS = 80;
-/* rr: [arrival in unix seconds, RR in ms]. Null until there are two unbroken minutes. The beats must add up to the time
-   that passed; if they don't, packets were lost. Up to 2.5 s off is normal Bluetooth delay, more than that is a gap. */
-const MAX_LOST_S = 2.5;
+/* rr: [arrival in unix seconds, RR in ms]. The beats must add up to the time that passed; if they don't, packets were lost.
+   Up to 2.5 s off is normal Bluetooth delay, more than that is a gap. */
+const MAX_LOST_S = 2.5, ON_TIME_S = 1.2;
+/* Walks back from the newest beat. off: seconds the clock has more than the beats. Over 0 beats are missing, under 0 this beat came late.
+   A phone that puts the page to sleep hands over all the beats of that time at once when it wakes up. Such a silence is no gap if
+   the beats explain it: the promptest beats before and after it must be as far apart on the clock as the beats between them add up to.
+   Otherwise something is missing somewhere in that bunch, so none of it counts, and only the beats since then do.
+   Returns n: how many of the newest beats make two unbroken minutes (0 if there aren't any), got: how much there is, in ms */
+function unbroken(rr) {
+  const end = rr.length - 1; let sum = 0, n = 0, offN = 0, top = 0, got = 0, whole = true;
+  for (let i = end; i >= 0; i--) {
+    const off = rr[end][0] - rr[i][0] - sum / 1000;
+    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) {
+      let best = -Infinity, s = sum;     // the last ten seconds of beats before the silence
+      for (let j = i; j >= 0 && s - sum < 10000 && (j === i || rr[j + 1][0] - rr[j][0] <= MAX_GAP_S); j--) { best = Math.max(best, rr[end][0] - rr[j][0] - s / 1000); s += rr[j][1]; }
+      if (s - sum < 5000 || Math.abs(best - top) > ON_TIME_S) { whole = false; break; }
+    }
+    if (off > MAX_LOST_S) break;
+    sum += rr[i][1]; top = Math.max(top, off); const prompt = off >= top - ON_TIME_S; if (prompt) got = sum;
+    if (!n && sum >= WINDOW_MS) { n = end - i + 1; offN = off; }
+    if (n && prompt) break;              // else the two minutes start inside a late bunch: look on until the bunch is explained
+  }
+  // More heartbeat time than clock time, and nothing before it that explains it: up to a few seconds is a normal bunch, more is not real
+  if (!whole || (got < WINDOW_MS && offN < -MAX_GAP_S - 1)) n = 0;
+  return { n, off: offN, got: n ? WINDOW_MS : Math.min(WINDOW_MS - 1, got) };
+}
+/* The beats of the last two minutes. Null until there are two unbroken minutes */
 function recentBeats(rr) {
-  const out = [], end = rr.length - 1; let sum = 0, off = 0;
-  for (let i = end; i >= 0 && sum < WINDOW_MS; i--) {
-    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) break;
-    off = rr[end][0] - rr[i][0] - sum / 1000; if (off > MAX_LOST_S) break;
-    out.push(rr[i][1]); sum += rr[i][1];
-  }
-  // More heartbeat time than clock time: packets may arrive up to a few seconds late in a bunch, anything beyond is not real
-  if (sum < WINDOW_MS || off < -MAX_GAP_S - 1) return null;
-  out.reverse(); out.lost = off > 1.2 ? Math.round(off * 1000 / mean(out)) : 0; return out;
+  const { n, off } = unbroken(rr); if (!n) return null;
+  const out = rr.slice(-n).map(b => b[1]); out.lost = off > ON_TIME_S ? Math.round(off * 1000 / mean(out)) : 0; return out;
 }
-/* How much of the unbroken two minutes is there, in ms. Breaks off where recentBeats() does. For the countdown on the screen only */
-function collected(rr) {
-  let sum = 0; const end = rr.length - 1;
-  for (let i = end; i >= 0 && sum < WINDOW_MS; i--) {
-    if (i < end && rr[i + 1][0] - rr[i][0] > MAX_GAP_S) break;
-    if (rr[end][0] - rr[i][0] - sum / 1000 > MAX_LOST_S) break;
-    sum += rr[i][1];
-  }
-  return Math.min(WINDOW_MS, sum);
-}
+/* How much of the unbroken two minutes is there, in ms. Full exactly when recentBeats() has them. For the countdown on the screen only */
+const collected = rr => unbroken(rr).got;
 /* Height of a DFA value on the graph */
 const DFA_TOP = 2, DFA_LOW = .4, dfaY = (v, top, base) => top + (DFA_TOP - Math.min(DFA_TOP, Math.max(DFA_LOW, v))) / (DFA_TOP - DFA_LOW) * (base - top);
 function repair(raw) {
@@ -671,6 +681,8 @@ class Coach {
   constructor(t = 0) { this.at = -999; this.text = ''; this.reset(t); }
   /* After a pause: DFA starts over, so nothing measured before counts */
   reset(t) { this.from = this.changed = t; this.a = []; this.hr = []; this.sp = []; this.base = null; this.over = 0; }
+  /* A second in which nothing was measured, because the phone had put the page to sleep. It takes its place in the averages, as a gap */
+  missed() { this.a.push(null); this.a = this.a.slice(-COACH.avg); this.hr.push(null); this.hr = this.hr.slice(-60); this.sp = []; this.over = 0; }
   /* x: {t, alpha and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA}. Returns {by: mph, why} or null */
   tick(x) {
     const { t } = x, C = { ...COACH, ...SENS[this.sens].run }, keep = (l, v, n) => { l.push(v); while (l.length > n) l.shift(); }, clean = x.alpha != null && x.artifacts <= MAX_ARTIFACTS;
@@ -752,7 +764,7 @@ const checkTip = () => { const c = store.get('bikecheck'); $('chkBox').hidden = 
 { const c = store.get('bikecheck'); $('chk').checked = !c || !!c.bad || !!c.skipped; }   // on until the bike has passed once
 /* Only what matters for this sport, in its own words */
 const wording = run => {
-  document.body.classList.toggle('running', run); $('optTitle').textContent = run ? 'Run options' : 'Ride options'; $('voiceText').textContent = run ? 'Say the speed advice out loud' : 'Say the bike check out loud';
+  document.body.classList.toggle('running', run); $('optTitle').textContent = run ? 'Run options' : 'Ride options'; $('voiceText').textContent = run ? 'Say the speed advice out loud' : 'Say the bike check out loud'; $('stayText').textContent = `Keep running while I use other apps${run ? '' : ' (Watch only)'}`;
   $('mayDo').textContent = run ? 'How it works' : 'What the app may do'; $('coreText').textContent = run ? 'speed advice' : 'power';
   $('keepOpen').textContent = run ? 'Keep this page open and in front for the whole run. Record the run on your watch as usual.' : 'Keep this page open and in front for the whole ride. Leaving it pauses a ride it controls. Record the ride on your watch as usual.';
 };
@@ -764,8 +776,8 @@ $('mode').value = 'monitor';   // every session starts here on purpose, whatever
 /* Bike or treadmill. Back to the bike always starts at Watch only again */
 const pickSport = run => { if (run === treadmill) return; treadmill = run; $('mode').value = 'monitor'; modeChanged(); };
 $('spBike').onclick = () => pickSport(false); $('spRun').onclick = () => pickSport(true);
-const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, voice: true, sens: 2, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
-for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto', voice: 'oVoice', sens: 'oSens', unit: 'oUnit' })) {
+const OPT = { ftp: 243, smooth: 5, watts: 5, pct: 1, beep: 2, buzz: true, hold: true, extend: true, brk: true, auto: true, voice: true, stay: true, sens: 2, unit: navigator.language === 'en-US' ? 'F' : 'C' }, opt = { ...OPT, ...store.get('options') };
+for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'oWatts', pct: 'oPct', beep: 'oBeep', buzz: 'oBuzz', hold: 'oHold', extend: 'oExtend', brk: 'oBreak', auto: 'oAuto', voice: 'oVoice', stay: 'oStay', sens: 'oSens', unit: 'oUnit' })) {
   const el = $(id), tick = el.type === 'checkbox'; if (tick) el.checked = opt[k]; else el.value = opt[k];
   el.onchange = () => {
     if (tick) opt[k] = el.checked; else if (k === 'unit') opt[k] = el.value; else { let v = Number(el.value); if (!v && k !== 'beep' && k !== 'sens') v = OPT[k]; if (el.min) v = Math.min(Number(el.max), Math.max(Number(el.min), v)); opt[k] = v; el.value = v; }
@@ -774,6 +786,17 @@ for (const [k, id] of Object.entries({ ftp: 'oFtp', smooth: 'oSmooth', watts: 'o
 }
 /* Sound: a list of [pitch, start, length]. Works only after a tap, so every start button opens it. */
 let audio = null;
+/* Chrome on Android puts a page to sleep after a minute behind another app, unless it plays sound. So a run or Watch only plays a hum
+   that is far too quiet to hear, but loud enough for Chrome to count as sound (over -72 dBFS). Through Web Audio, which does not ask Android for the sound, so music
+   in other apps goes on. Never in a ride that controls the trainer: that one pauses when the rider leaves, on purpose */
+let hum = null;
+function stayAwake(on) {
+  try {
+    if (!on) { hum?.stop(); hum = null; return; }
+    if (!audio) return; if (audio.state !== 'running') audio.resume().catch(() => {});
+    if (hum) return; const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 40; g.gain.value = .002; o.connect(g).connect(audio.destination); o.start(); hum = o; hear('stay awake on');
+  } catch {}
+}
 const openAudio = () => { try { audio ??= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch {} };
 function beep(notes, buzz) {
   if (opt.buzz && buzz) try { navigator.vibrate?.(buzz); } catch {}
@@ -804,7 +827,7 @@ let conf = { key: '', watts: null };   // the last command the trainer itself co
 const fresh = (v, at, s = 4) => Date.now() - at < s * 1000 ? v : null;
 function onHeart(h) {
   if (h.off) { live.hr = null; live.hAt = 0; live.rr = []; if (R) { R.dfa = null; R.c.clear(); } return; }   // no skin contact: nothing measured so far counts
-  if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 60) live.sec = []; if (live.rr.length > 700) live.rr.splice(0, live.rr.length - 600); }
+  if (h.hr) { live.hr = h.hr; live.hAt = Date.now(); } const s = Date.now() / 1000; h.rr.forEach(x => { live.rr.push([s, x]); live.sec.push(Math.round(x)); }); if (live.sec.length > 2400) live.sec = []; if (live.rr.length > 2500) live.rr.splice(0, live.rr.length - 2400); }   // room for the beats of a long time in another app, which come all at once
 function onBike(b) { if (b.power != null) { live.power = b.power; live.pAt = Date.now(); } if (b.cadence != null) { live.cadence = b.cadence; live.cAt = Date.now(); } }
 function showDev() {
   for (const [k, d] of Object.entries(dev)) { $(k + 'State').textContent = d.on ? d.name : d.busy ? 'Connecting…' : d.device ? 'Lost. Reconnecting…' : 'Not connected'; $(k + 'Btn').textContent = d.on ? 'Change' : 'Connect'; }
@@ -1021,8 +1044,14 @@ function hold(why, ago = 0) { if (R.held) return; withdraw(); untell(); if (R.el
 document.addEventListener('visibilitychange', () => {
   if (!R || R.over) return;
   hear(document.hidden ? 'page hidden' : 'page back');
+  if (document.hidden) { R.left = Date.now(); R.slept = 0; } else if (R.left) { const mine = R, secs = Math.round((Date.now() - R.left) / 1000); R.left = 0; if (watching() && secs >= 60) setTimeout(() => { if (R === mine && !R.over) tellAway(secs); }, 1500); }
   if (!document.hidden) wake(); else { if (!watching()) hold('You left the app, so it paused.'); keep(); }
 });
+/* Back from another app: did this one go on? Shown and written down, because only a real phone can tell */
+function tellAway(secs) {
+  const text = R.slept ? `You were away for ${left(secs)}. The phone put this app to sleep for ${left(Math.min(secs, R.slept))} of it.` : `You were away for ${left(secs)}. This app kept running.`;
+  note(text); const c = $('card'); c.textContent = text; c.hidden = false; clearTimeout(closeStep.timer); closeStep.timer = setTimeout(() => { c.hidden = true; }, 10000);
+}
 addEventListener('pagehide', () => { if (R && !R.over) { hear('page left'); lastWords(); keep(); } });
 /* One press on Back does nothing during a ride. Chrome may let a second one through, and then asks first */
 const backGuard = () => { if (!history.state?.ride) history.pushState({ ride: 1 }, ''); };
@@ -1031,7 +1060,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.1`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.2`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1052,9 +1081,29 @@ async function begin(from) {
 const clockRuns = () => !opt.auto && R.el > 0 && !R.held;
 function poll() {
   if (!R || R.over) return; const now = Math.floor(Date.now() / 1000), n = now - lastSec; if (n <= 0) return; lastSec = now;
-  if (n > 5) hear(`page stood still ${n}s`);
-  if (n > 5 && (R.riding || clockRuns()) && !R.held) { if (!watching()) hold('The phone stopped the app for a while, so it paused.', n); else note(`The page stood still for ${n} s. The clock did not count that time`); }
+  if (n > 5) { hear(`page stood still ${n}s`); R.slept = (R.slept || 0) + n; if (R.s.run && R.riding) dropCues(n); }
+  if (n > 5 && (R.riding || clockRuns()) && !R.held) { if (!watching()) hold('The phone stopped the app for a while, so it paused.', n); else if (R.s.run && n <= LONGEST_NAP) catchUp(n - 1); else note(`The page stood still for ${n} s. The clock did not count that time`); }
   for (let i = 0; i < (n <= 5 ? n : 1); i++) second(); draw(); if (R && !R.over && (zoom === 0 || R.el % 5 === 0)) chart();
+}
+/* The belt goes on while the phone lets the page sleep, so a run's clock and steps go on too. Every missed second gets a line without
+   measurements. Silent: only the step the runner is in now is told, a few seconds later, when the late heartbeats are in */
+/* What was said before the page slept rests on old readings. "Speed up" and "Slow down" go, and need a new reason. What a step asks for still
+   counts, so if it was told in the last 15 s before the sleep, or waited for heart rate, it is looked at again. By the time it was told and not by the
+   screen, because the timer that takes it off the screen may run before this. n: seconds asleep */
+function dropCues(n) {
+  const said = R.said, recent = said && said.i === R.i && Date.now() - n * 1000 - said.at < 15000, step = R.cueWait || recent;
+  if (recent && said.up) R.up = true;   // nobody knows if the runner did it: unsure() has to count with that
+  unsure(); untell(); R.said = null; R.cueWait = false; if (step) R.tellAt = R.el + 3;
+}
+const LONGEST_NAP = 3600; let napping = false;
+function catchUp(n) {
+  const was = R.i, end = Date.now(), beats = live.sec; napping = true; R.dfa = null;
+  for (let k = n; k > 0; k--) {
+    R.data.push([R.el, null, null, null, null, null, null, 1, null, null, null, R.i + 1, null, end - k * 1000, 'The page was asleep.', '', null, 0, null, null, null, null, null, null, null, null, opt.sens + 1, null]);
+    R.coach.missed(); R.rode++; advance();
+  }
+  live.sec = beats;   // heartbeats that came in before this: for the next line with measurements
+  napping = false; if (R.i !== was || R.tellAt) R.tellAt = R.el + 3; note(`The app was asleep for ${n} s. The clock caught up`); keep();
 }
 /* The watts of a step that doesn't follow DFA: a value set by hand, or the plan times the intensity */
 const ergWatts = (s, t) => s.check ? Math.min(R.s.abs, s.lo, s.fixed ?? s.lo) : Math.min(R.s.abs, s.name === 'Cool-down' ? Math.round(opt.ftp * .6) : Infinity, s.fixed ?? Math.round(planned(s, t) * R.pct / 100));
@@ -1097,6 +1146,7 @@ function second() {
   if (R.over) return;
   if (demo) { const r = demo.r.step(demo.cmd); onBike(r); onHeart(r); }
   const watch = watching(), run = !!R.s.run, cad = run ? stepsPerMin(podCadence()) : fresh(live.cadence, live.cAt), pw = run ? fresh(pod.power, pod.pAt) : fresh(live.power, live.pAt), hr = fresh(live.hr, live.hAt, 6);
+  stayAwake(watch && opt.stay);
   if (pw != null) live.p3.push(pw); else live.p3 = []; while (live.p3.length > opt.smooth) live.p3.shift();
   if (!awake && !document.hidden && Date.now() % 10000 < 1000) wake();
   if (!watch && !demo && !dev.t.on && R.el) hold('The trainer connection was lost. Wait until it is back, then tap Resume.');
@@ -1121,7 +1171,7 @@ function second() {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
     R.dfa = null; R.c.clear(); R.warn = ''; if (!watch) { release(); loose(pw, cad); } if (clockRuns()) return standing(watch, pw, cad, hr); live.sec = []; return; }
   R.wasStopped = false;
-  if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; }
+  if (R.el % 2 === 0) { const b = recentBeats(live.rr); R.dfa = b && Date.now() / 1000 - live.rr[live.rr.length - 1][0] < 6 ? dfaAlpha1(b) : null; if (R.dfa) R.read = true; }
   const s = R.steps[R.i], want = goalWatts(); let w = null, sentW = null, g = {};
   if (!watch) {
     const lately = k => R.data.slice(R.data.length - Math.min(k, R.since));   // only since riding (again): older lines say nothing about now
@@ -1151,7 +1201,7 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!run && (s.dfa || watch) && R.c.med != null && R.c.med < R.c.floor && R.el >= 300 && R.el - R.lowAt >= 180) { R.lowAt = R.el; SOUND.alarm(); }
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
   if (!watch) {
@@ -1190,12 +1240,12 @@ function deaf() { hold('The trainer stopped confirming commands, so it may still
 function advance() {
   const s = R.steps[R.i], watch = watching(); live.sec = []; R.el++; R.t++;
   const last = R.i + 1 >= R.steps.length, togo = s.dur - R.t;
-  if (togo > 0 && togo <= 3) SOUND.count();
-  if (togo === 0) SOUND.step();
+  if (togo > 0 && togo <= 3 && !napping) SOUND.count();
+  if (togo === 0 && !napping) SOUND.step();
   const on = opt.extend || R.s.run;   // a run goes on until End run
   if (togo === 0 && last && opt.extend && s.hard && !watch) { note('Last interval done: easy cool-down'); coolDown(true); }
   else if (togo <= 0 && !(last && on)) nextStep(); else if (togo === 0) note(R.s.run ? 'Planned time is up. Keep running, or tap End run.' : 'Plan finished. Keep riding, or tap End ride.');
-  if (!R.over && R.el % 10 === 0) keep();
+  if (!R.over && R.el % 10 === 0 && !napping) keep();
 }
 /* The ride on this phone: every 10 s, when the page goes away and at the end. Every line is kept: new ones go into a chunk of their own.
    It stays after the ride too, until the next one starts */
@@ -1228,14 +1278,14 @@ function coolDown(auto) {
   if (auto !== true) note('You: cool-down'); enter(i);
 }
 function enter(i) {
-  const old = R.steps[R.i], now = Math.max(EASIEST, Math.round(inForce())); closeStep(i !== R.i); if (old.hard && !old.dfa) R.hardEnd = R.el;
+  const old = R.steps[R.i], now = Math.max(EASIEST, Math.round(inForce())); closeStep(i !== R.i && !napping); if (old.hard && !old.dfa) R.hardEnd = R.el;
   R.i = i; R.t = 0; const s = R.steps[i], cool = s.name === 'Cool-down'; if (!(R.feel && s.check)) { R.feel = false; closeAsk(); }
   // A cool-down never goes above 60% of FTP, nor above the power it started from
   R.top = cool ? Math.max(EASIEST, Math.min(Math.round(opt.ftp * .6), old.name === 'Cool-down' ? R.top : now)) : Infinity;
   if (s.dfa) { R.c.watts = Math.round(Math.min(R.c.max, R.c.watts, s.lo)); if (R.back) { R.back.asked = false; s.dfa = false; s.fixed = Math.min(now, R.c.watts); } } else R.back = null;
   if (old.check && !s.check && i > 0) endCheck(); else if (s.check && R.riding) tellCheck();
   R.offered = null; if (R.upAsk) R.upAsk = false;
-  R.c.reset(R.rode); if (R.s.run) { R.coach.reset(R.el); if (R.riding) tellStep(); }
+  R.c.reset(R.rode); if (R.s.run) { R.coach.reset(R.el); R.tellAt = 0; if (napping) { unsure(); untell(); R.cueWait = false; } else if (R.riding) tellStep(); }
 }
 /* like a music player: the first tap restarts the step, a second tap goes to the one before */
 function prevStep() { enter(R.t <= 10 && R.i > 0 ? R.i - 1 : R.i); }
@@ -1253,7 +1303,7 @@ function draw() {
   // Before the first reading: how much of the unbroken two minutes of heartbeats is there
   const beat = live.rr[live.rr.length - 1], wait = R.riding && !R.dfa, got = wait && beat && Date.now() / 1000 - beat[0] < 6 ? collected(live.rr) : 0;
   $('ring').style.display = wait ? '' : 'none'; $('a1').hidden = wait; if (wait) { $('ringText').textContent = left((WINDOW_MS - got) / 1000); $('ringArc').setAttribute('stroke-dasharray', `${got ? Math.max(1, got / WINDOW_MS * 100) : 0} 100`); $('ringArc').style.visibility = got ? '' : 'hidden'; }
-  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : 'until the first DFA reading';
+  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : `until ${R.read ? 'DFA is back' : 'the first DFA reading'}`;
   const spot = v => `${Math.min(100, Math.max(0, (v - c.target + .5) / GAUGE * 100))}%`, seen = R.data.slice(R.mark).filter(d => d[5] != null && d[6] <= 3);
   const room = R.s.run ? SENS[opt.sens].run.band : watch ? BAND : SENS[opt.sens].band;
   $('gBand').style.left = spot(c.target - room); $('gBand').style.width = `${room * 200 / GAUGE}%`; $('gFloor').style.left = spot(c.floor);
@@ -1284,7 +1334,7 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : null);
 }
@@ -1317,7 +1367,7 @@ const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effor
 function tellStep() {
   R.dfaSaid = false; unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
-  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up;
+  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up; R.said = { i: R.i, at: Date.now(), up };
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
   speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`, up ? () => R?.up && upHolds() : null);
 }
@@ -1327,9 +1377,9 @@ function tellHold() {
   box.className = 'step'; box.firstChild.textContent = most ? `No faster than\n${what}` : 'Hold your speed'; box.lastChild.textContent = most ? `${why}.` : `${why}. ${what} comes when that is fine again.`; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
   note(`${s.name} not announced yet: ${why.toLowerCase()}`); speak(`${most ? `Go no faster than ${belt ? belt.toFixed(1) : what.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}` : 'Hold your speed'}. ${why}.`);
 }
-const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speak.timer = setTimeout(() => { if (!still || still()) speechSynthesis.speak(u); }, 1100); } catch {} };
+const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); const at = Date.now(); speak.timer = setTimeout(() => { if (Date.now() - at < 3000 && (!still || still())) speechSynthesis.speak(u); }, 1100); } catch {} };
 const untell = () => { if (R) R.up = R.dfaSaid = false; clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
-$('tell').onclick = () => { tapped(); untell(); };
+$('tell').onclick = () => { tapped(); if (R) R.said = null; untell(); };
 /* A run shows only the two times as tiles, so the graph can be large. Heart rate and watts are lines on it. Speed and cadence are recorded, not shown.
    Without the tile, a heart rate that stops coming in has to be said in words */
 function drawRun(hr) {
@@ -1461,7 +1511,7 @@ async function shutDown() {
 /* Saves the end of the ride and says how that went. Again after the trainer's last answers, because they belong to the ride too */
 const tellKept = () => { $('again').textContent = 'New ' + sportOf(R); $('keptNote').textContent = demo || !R.data.length ? '' : keep() ? `This ${sportOf(R)} stays on this phone until you start the next one.` : 'This phone could not keep a copy. Save the data now.'; };
 function finish() {
-  if (!R || R.over) return; R.over = true; clearInterval(timer); closeAsk(); untell(); const mine = R; hear('end'); shutDown().then(() => { if (R === mine) { hear(`end state: ${$('endState').textContent || 'nothing to release'}`); tellKept(); showReport(); } }); try { lock?.release(); } catch {}
+  if (!R || R.over) return; R.over = true; stayAwake(false); clearInterval(timer); closeAsk(); untell(); const mine = R; hear('end'); shutDown().then(() => { if (R === mine) { hear(`end state: ${$('endState').textContent || 'nothing to release'}`); tellKept(); showReport(); } }); try { lock?.release(); } catch {}
   const d = R.data.filter(x => x[7]), a = d.filter(x => x[5] != null && x[6] <= 3).map(x => x[5]), av = i => { const v = d.map(x => x[i]).filter(x => x != null); return v.length ? Math.round(mean(v)) : '--'; };
   const speeds = R.data.map(x => x[23]).filter(x => x != null);
   $('sum').textContent = `${clock(R.el)} ${R.s.run ? `run${speeds.length ? `, ${mean(speeds).toFixed(1)} mph on average` : ''}` : 'ridden'}. ` + (a.length ? `DFA could be read for ${Math.round(a.length / d.length * 100)}% of the DFA part. In that time the raw reading averaged ${mean(a).toFixed(2)} and was at or above ${R.c.floor.toFixed(2)} for ${Math.round(a.filter(x => x >= R.c.floor).length / a.length * 100)}%. ${av(2) === '--' ? '' : `${av(2)} W and `}${av(4)} bpm on average. Artifacts averaged ${mean(d.filter(x => x[6] != null).map(x => x[6])).toFixed(1)}%.${watching() ? '' : ` Last target ${R.c.watts} W.`}` : 'No DFA was recorded.');

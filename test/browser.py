@@ -705,6 +705,83 @@ async def core_never_changes_the_power(b):
         out.append(await p.sent())
         if kind != 'lost': await p.c.close()
     assert out[0] == out[1], 'the test itself does not repeat'; assert out[0] == out[2] == out[3], 'the watts differ'; assert len(set(out[0])) > 5; return p
+async def ring(p): return await p.js("document.querySelector('#ringText').textContent")
+async def other_app(p, secs, lose=(0, 0), then=3, w=213):
+    """The rider opens another app for a while: no timers run, the clock and the strap go on"""
+    await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.fast_forward(secs * 1000); await p.js('l => __wakeUp(l)', list(lose)); await run(p, then, w=w)
+@test
+async def run_dfa_is_there_after_another_app(b):
+    p = await Page().open(b); await start_run(p); await run(p, 150); assert await p.seen('a1')
+    for secs in (30, 90, 200):
+        await other_app(p, secs); assert await p.seen('a1') and await p.text('a1') != '--', f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
+        assert 'No heart rate' not in await p.text('warn'), await p.text('warn'); await run(p, 10)
+    assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
+@test
+async def run_beats_lost_in_another_app_count_down_honestly(b):
+    p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await p.seen('a1'), left
+    assert await p.text('rawLab') == 'until DFA is back', await p.text('rawLab'); await p.shot('run-after-another-app')
+    await run(p, 60); left = secs(await ring(p)); assert 48 <= left <= 62, left
+    await run(p, 45); assert not await p.seen('a1'), 'DFA over a gap'; await run(p, 20); assert await p.seen('a1'), await ring(p); return p
+@test
+async def another_app_still_pauses_a_controlled_ride(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(200); await other_app(p, 60, then=0); assert await paused(p), 'a controlled ride went on'; await p.wait(1000); assert await p.asked() == 'flat'
+    await p.p.click('#pause'); await p.wait(); await p.ride(20); assert not await p.seen('a1'), 'beats from before the pause count'; return p
+@test
+async def run_clock_catches_up_after_another_app(b):
+    """The clock, the steps and the CSV go on by the time the page slept. Only the step the runner is in now is told"""
+    p = await Page().open(b); await pick_run(p, [PACE(200, 2.2, 2.2), PACE(60, 2.7, 2.7), PACE(60, 3.1, 3.1), PACE(1200, 2.46, 2.46)]); await p.p.click('#rides button'); await p.js("n => { window.__r = new Rider(n); window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } }); }", 165)
+    await p.p.click('#hBtn'); await p.wait(); await p.p.click('#go'); await p.wait(); await run(p, 180, w=0); e = secs(await p.text('nE')); await p.js('window.__said.length = 0')
+    await other_app(p, 180, w=0); d = secs(await p.text('nE')) - e; assert 181 <= d <= 185, f'the clock went on by {d} s in 183 s'; assert '4 of 4' in await p.text('stepName'), await p.text('stepName')
+    await run(p, 6, w=0); said = await p.js('__said'); assert len(said) == 1 and '5.5' in said[0], said; assert '4 of 4' in (await p.text('tell')).replace('step ', '') or 'step 4 of 4' in await p.text('tell'), await p.text('tell'); assert 'put this app to sleep for 3:00' in await p.text('card'), await p.text('card'); assert not await paused(p) and await p.js('__cmds.length') == 0
+    await p.end(); r = await p.rows(); assert [int(x['second']) for x in r] == list(range(len(r))), 'seconds are missing in the CSV'; nap = [x for x in r if x['status'] == 'The page was asleep.']; assert 177 <= len(nap) <= 181 and not any(x['heart_rate'] or x['dfa_a1'] or x['speed_advice_mph'] for x in nap), len(nap); assert {'2', '3'} <= {x['step'] for x in nap}; shown = int((await p.text('sum')).split('read for ')[1].split('%')[0]); real = 100 * sum(bool(x['dfa_a1']) for x in r) / len(r); assert abs(shown - real) <= 1, f'says DFA could be read for {shown}% of the run, it was {real:.0f}%'
+    t = [int(x['unix_ms']) for x in r]; assert all(0 <= b - a <= 3000 for a, b in zip(t, t[1:])), 'the times in the CSV jump'; return p
+@test
+async def run_late_beats_before_the_first_timer_stay_in_the_csv(b):
+    """The phone may hand over the heartbeats before the page's timer runs again"""
+    p = await Page().open(b); await start_run(p); await run(p, 150)
+    await p.js('n => __sleep(n, { strapOnly: true })', 60); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 59000).toISOString()')); sent = await p.js('__late.reduce((n, h) => n + (h.byteLength - 2) / 2, 0)'); await p.js('__wakeUp()'); await p.wait(3000); assert await p.seen('a1'), await p.text('rawLab')
+    await p.end(); r = await p.rows(); i = next(n for n, x in enumerate(r) if x['status'] == 'The page was asleep.'); kept = sum(len(x['rr_ms'].split()) for x in r[i:]); assert kept == sent, f'{kept} of {sent} late beats in the CSV'; return p
+@test
+async def run_no_old_speed_advice_after_another_app(b):
+    """Readings from before the sleep are minutes old. Without the late beats there is no advice until there are enough new ones"""
+    p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 580, w=0); await other_app(p, 200, (0, 200), w=0); await p.js('window.__said.length = 0')
+    for _ in range(280): await run(p, 1, w=0); assert not await p.seen('tell'), await p.text('tell')
+    assert await p.js('__said.length') == 0; return p
+@test
+async def stay_awake_hum_only_in_a_run_and_watch_only(b):
+    on = "!!__hum && __hum.context.state === 'running'"; p = await Page().open(b); await start_run(p); await run(p, 5); assert await p.js(on), 'no hum in a run'
+    await p.js('__hide(true)'); await run(p, 90); await p.js('__hide(false)'); await p.wait(2000); assert 'kept running' in await p.text('card') and '1:3' in await p.text('card'), await p.text('card')
+    await p.js('__hum.context.suspend()'); await run(p, 3); await p.js('new Promise(r => setTimeout(r, 0))'); assert await p.js(on), 'the hum did not come back after something stopped it'
+    await p.end(); assert not await p.js('!!__hum'), 'the hum goes on after the run'; await p.c.close()
+    p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(5, strapOnly=True); assert await p.js(on), 'no hum in Watch only'; await p.js("document.querySelector('#oStay').click()"); await p.ride(2, strapOnly=True); assert not await p.js('!!__hum'), 'switching it off does nothing'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(10); assert not await p.js('!!__hum'), 'a hum in a ride that controls the trainer'; await p.js('__hide(true)'); await p.wait(500); assert await paused(p); return p
+async def nap(p, secs, first=''):
+    """The page sleeps and all late heartbeats come in before any timer runs. first: a timer that runs even before that"""
+    await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.set_system_time(await p.js('n => new Date(Date.now() + n).toISOString()', secs * 1000 - 1000)); await p.js(first + ';__wakeUp()')
+@test
+async def run_speed_advice_from_before_a_sleep_is_gone(b):
+    """Also in the same step and with heart rate back at once. Shown, still to be spoken, up and down"""
+    for word, o in (('Speed up', {}), ('Slow down', {'hr': 200})):   # slow down: heart rate over the limit
+        p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195)
+        assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, **o) and word in await p.text('tell'), f'test set-up: no {word}'; await p.js('window.__said.length = 0; speechSynthesis.cancel = () => { __said.length = 0; }'); step = await p.text('stepName')
+        await nap(p, 8); assert not await p.seen('tell'), f'still says {word} after a sleep'; await run(p, 5, w=0); assert not await p.seen('tell') and await p.js('__said') == [] and await p.text('stepName') == step, await p.js('__said'); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195); await p.js("() => { const w = setTimeout; window.setTimeout = (f, ms, ...a) => ms === 1100 ? (window.__speak = f, 0) : w(f, ms, ...a); }")
+    assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, hr=200); await p.js('window.__said.length = 0'); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 8000).toISOString()')); await p.js('__speak()'); assert await p.js('__said') == [], 'an overdue timer spoke old advice'; return p
+@test
+async def run_step_told_just_before_a_sleep_is_told_again(b):
+    """Whichever timer runs first after the sleep. Not if it was tapped away or told long before, and a faster one still waits for heart rate"""
+    async def ready(wait=0):
+        p = await Page().open(b); await pick_run(p, [PACE(100, 2.2, 2.2), PACE(1200, 2.7, 2.7)]); await p.p.click('#rides button'); await start_run(p, pod=False, runMin=None, runHr=190, runHard=195)
+        await p.js("() => { const w = setTimeout; window.setTimeout = (f, ms, ...a) => { if (ms === 15000) window.__expire = f; return w(f, ms, ...a); }; }")
+        await run(p, 101, w=0); assert await p.seen('tell') and 'step 2 of 2' in await p.text('tell'), await p.text('tell'); await run(p, wait, w=0); await p.js('window.__said.length = 0'); return p
+    for first in ('', '__expire()'):
+        p = await ready(); await nap(p, 20, first); assert not await p.seen('tell'); await run(p, 6, w=0); said = await p.js('__said'); assert await p.seen('tell') and 'step 2 of 2' in await p.text('tell') and len(said) == 1 and '6.0' in said[0], (first, said); await p.c.close()
+        p = await ready(); await nap(p, 20, first); await p.ride(6, strapOnly=True, hr=200); said = await p.js('__said'); assert 'Hold your speed' in await p.text('tell') and not any('Set the belt' in x for x in said), (first, await p.text('tell'), said); await p.c.close()
+    p = await ready(); await p.p.click('#tell'); await nap(p, 20); await run(p, 6, w=0); assert not await p.seen('tell') and not await p.js('__said'), 'tapped away, but told again'; await p.c.close()
+    p = await ready(25); await nap(p, 20); await run(p, 6, w=0); assert not await p.seen('tell') and not await p.js('__said'), 'told long before the sleep, but told again'; return p
+@test
+async def another_app_during_a_pause_adds_nothing(b):
+    p = await Page().open(b); await start_run(p); await run(p, 30); await p.p.click('#pause'); await p.wait(); e = await p.text('nE'); await other_app(p, 120); assert await paused(p) and await p.text('nE') == e; return p
 @test
 async def core_layout(b):
     for mode in ('monitor', 'full'):

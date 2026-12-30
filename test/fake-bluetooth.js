@@ -29,5 +29,11 @@ window.__sec = (o = {}) => {
   const power = o.power ?? (cad ? r.power + (o.extra || 0) : 0);
   if (!o.strapOnly) try { const b = new DataView(new ArrayBuffer(8)); b.setUint16(0, 0x44, true); b.setUint16(4, cad * 2, true); b.setInt16(6, power, true); if (!__away) one('2ad2').oncharacteristicvaluechanged({ target: { value: b } }); } catch {}
   if (__nohr) return; const h = new DataView(new ArrayBuffer(2 + r.rr.length * 2)); h.setUint8(0, 16); h.setUint8(1, o.hr ?? r.hr); r.rr.forEach((x, i) => h.setUint16(2 + i * 2, Math.round(x * 1.024), true));
-  one('2a37').oncharacteristicvaluechanged({ target: { value: h } });
+  if (window.__late) return void __late.push(h); one('2a37').oncharacteristicvaluechanged({ target: { value: h } });
 };
+/* Another app is open: the page sleeps and the strap goes on. On the way back the page gets its messages all at once. lose: these seconds never arrive */
+window.__hide = on => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); };
+window.__sleep = (secs, o) => { __hide(true); window.__late = []; for (let i = 0; i < secs; i++) __sec(o); };
+window.__wakeUp = (lose = [0, 0]) => { __hide(false); const l = __late; window.__late = null; l.forEach((h, i) => { if (i < lose[0] || i >= lose[1]) one('2a37').oncharacteristicvaluechanged({ target: { value: h } }); }); };
+/* The hum that keeps the page awake, if it is on */
+window.__hum = null; { const p = AudioScheduledSourceNode.prototype, { start, stop } = p; p.start = function (...a) { if (this.frequency?.value === 40) __hum = this; return start.apply(this, a); }; p.stop = function (...a) { if (__hum === this) __hum = null; return stop.apply(this, a); }; }
