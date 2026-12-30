@@ -517,6 +517,20 @@ async def run(p, secs, w=213, mph=5.4, cad=84):
     for _ in range(secs):
         if w: await p.js('([w, m, c]) => __pod(w, m, c)', [w, mph, cad])
         await p.ride(1, strapOnly=True)
+WATTS = lambda secs, a, z, **k: {'duration': secs, '_power': {'start': a, 'end': z}, **k}
+async def watt_run(b, w=None, at1=400, goal=(230, 250), pod=True, **f):
+    """A run with one endurance step in watts, heart rate and DFA fine. w: Stryd's watts, for almost ten minutes, until just before the first advice can come"""
+    p = await Page().open(b); await pick_run(p, [WATTS(2400, *goal)]); await p.p.click('#rides button'); await start_run(p, pod=pod, at1=at1, runMin=None, **{'floor': .5, **f})
+    if w: await run_at(p, 590, w)
+    return p
+async def run_at(p, secs, w, **o):
+    for _ in range(secs): await p.js('([w, o]) => { __sec({ strapOnly: true, hr: 130, ...o }); if (w) __pod(w, 5.4, 84); }', [w, o]); await p.wait(1000)
+async def told(p, n, w, **o):
+    """Runs on until it says to change the speed"""
+    for i in range(n):
+        await run_at(p, 1, w, **o)
+        t = await p.text('tell') if await p.seen('tell') else ''
+        if 'Speed up' in t or 'Slow down' in t: return i + 1
 @test
 async def run_uses_stryd_and_never_commands(b):
     """Also with a trainer connected by mistake that sends its own power"""
@@ -528,25 +542,40 @@ async def run_uses_stryd_and_never_commands(b):
     r = await p.rows(); x = r[50]; assert x['power_w'] == '213' and x['cadence'] == '168' and x['pod_cadence_raw'] == '84' and abs(float(x['pod_speed_mph']) - 5.4) < .02 and x['written_w'] == '', x; assert r[3]['power_w'] == '213', 'took the power of the trainer'
     await p.p.click('#again'); await p.mode('full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.ride(20); assert await p.seen('tS') and await p.seen('tC') and 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
 @test
-async def run_without_stryd_says_speed_up(b):
-    p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 590, w=0); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'advice in the first ten minutes'
-    n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n, await p.text('why'); await p.wait(1200); t = (await p.text('tell')).replace('\n', ' '); assert 'Speed up 0.2 mph' in t and not await p.seen('nT') and 'DFA averaged' in await p.text('tell'), await p.text('tell'); assert await p.js('__said') == ['Speed up by 0.2']; await p.shot('tell-lite')
-    await p.ride(50, strapOnly=True); assert not await p.seen('tell') and 'Hold this speed' in await p.text('why'), await p.text('why'); assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; assert r[-1]['pod_speed_mph'] == ''; return p
+async def run_low_power_says_speed_up(b):
+    p = await watt_run(b, 205); assert not await p.seen('tell') and not any('Speed' in x for x in await p.js('__said')), 'advice in the first ten minutes'
+    n = await told(p, 60, 205); assert n, await p.text('why'); await p.wait(1200); t = (await p.text('tell')).replace('\n', ' '); assert 'Speed up 0.2 mph' in t and 'Power averaged 205 W' in t and '230–250 W' in t, t; assert (await p.js('__said'))[-1] == 'Speed up by 0.2'; await p.shot('tell-power-low')
+    await run_at(p, 40, 240); log = await p.text('log'); assert not await p.seen('tell') and ('power is no longer low' in log or 'DFA is not clear' in log), log; assert await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert [x['speed_advice_mph'] for x in r if x['speed_advice_mph']] == ['0.2']; return p
+@test
+async def run_high_dfa_alone_never_says_speed_up(b):
+    """A simple run without planned watts, a workout without Stryd, power on target, and a runner who walks"""
+    p = await Page().open(b); await start_run(p, at1=400, target=.7, floor=.5); await run_at(p, 700, 205); assert not await p.seen('tell') and await p.js('__said.length') == 0 and 'No planned watts' in await p.text('why'), await p.text('why'); await p.c.close()
+    for what, w, pod in (('No power readings', 0, False), ('Power 240 W, target 230–250 W', 240, True), ('Power 95 W', 95, True)):
+        p = await watt_run(b, pod=pod, target=.7, floor=.5); await run_at(p, 700, w); assert what in await p.text('why') and 'Speed up' not in await p.text('log'), (what, await p.text('why')); await p.c.close()
+    return p
+@test
+async def run_high_power_says_slow_down(b):
+    p = await watt_run(b, goal=(230, 250)); await run_at(p, 175, 240); assert await told(p, 5, 240) is None; n = await told(p, 260, 275); t = (await p.text('tell')).replace('\n', ' '); assert n and n >= 100 and 'Slow down 0.2 mph' in t and 'your target is 230–250 W' in t, (n, t); await p.shot('tell-power-high')
+    await run_at(p, 32, 240); assert not await p.seen('tell') and 'Slow down taken back' in await p.text('log'), await p.text('log'); await run_at(p, 100, 275); assert not await p.seen('tell'), 'twice within ten minutes'; assert await p.js('__cmds.length') == 0; return p
+@test
+async def endurance_power_over_target_warns(b):
+    """Watch only: says so, and takes it back. In control: the way back is the target, so there is no question that lowers it"""
+    p = await guide(b, 'monitor'); await p.p.click('#skip'); await p.ride(320, power=146, hr=125); assert not await p.seen('tell'); assert await p.until(180, lambda: p.seen('tell'), 5, power=165, hr=125), await p.text('why')
+    assert 'to about 146 W' in (await p.text('tell')).replace('\n', ' ') and 'Power averaged' in await p.text('tell'), await p.text('tell'); await p.shot('endurance-power-high'); await p.ride(35, power=146, hr=125); assert not await p.seen('tell') and 'reason is gone' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0; await p.c.close()
+    p = await guide(b, 'full'); await p.p.click('#skip'); await p.ride(320, hr=125); w = await p.asked(); assert await p.until(260, lambda: p.seen('tell'), 5, hr=125, extra=12), await p.text('why'); assert not await p.seen('ask') and 'Ease off' in await p.text('tell') and await p.asked() == w, (await p.text('tell'), w, await p.asked()); return p
 @test
 async def run_never_says_speed_up_on_a_bad_heart_rate(b):
     """Heart rate jumps over the limit in the second of the decision, is lost while the voice is about to speak, or is lost or too high while the advice is on the screen"""
-    async def ready(): p = await Page().open(b); await start_run(p, pod=False, at1=260, target=.8, floor=.6); await p.ride(585, strapOnly=True, hr=130); return p
-    async def before(t, p):   # to just before that second, also when a real one slips in
-        while secs(await p.text('nE')) < t: await p.ride(1, strapOnly=True, hr=130)
-    p = await ready(); await before(598, p); await p.ride(12, strapOnly=True, hr=155); assert not any('Speed up' in x for x in await p.js('__said')) and 'Speed up' not in await p.text('log'), 'speed up at 155 with a limit of 150'; assert 'over your ceiling' in await p.text('log'), await p.text('log'); await p.c.close()   # after ten seconds over the ceiling it says slow down
-    for what in ('voice', 'screen', 'limit'):
-        p = await ready(); assert await p.until(110, lambda: p.seen('tell'), 1, strapOnly=True, hr=130), await p.text('why')
-        if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == 0, 'spoken after the strap lost the skin'
-        if what == 'screen': await p.wait(1500); await p.js('window.__nohr = true'); await p.ride(6, strapOnly=True)
-        if what == 'limit': await p.wait(1500); await p.ride(2, strapOnly=True, hr=152)
-        if what == 'voice': await p.ride(1, strapOnly=True)
+    async def ready(): return await watt_run(b, 205)
+    p = await ready(); await run_at(p, 12, 205, hr=160); assert not any('Speed up' in x for x in await p.js('__said')) and 'Speed up' not in await p.text('log'), 'speed up at 160 with a limit of 150'; assert 'over your ceiling' in await p.text('log'), await p.text('log'); await p.c.close()   # after ten seconds over the ceiling it says slow down
+    for what in ('voice', 'screen', 'limit', 'power'):
+        p = await ready(); assert await told(p, 60, 205), await p.text('why'); said = await p.js('__said.length')
+        if what == 'voice': await p.js("window.__nohr = true; __skinOff()"); await p.wait(1500); assert await p.js('__said.length') == said, 'spoken after the strap lost the skin'; await run_at(p, 1, 205)
+        if what == 'screen': await p.wait(1500); await p.js('window.__nohr = true'); await run_at(p, 6, 205)
+        if what == 'limit': await p.wait(1500); await run_at(p, 2, 205, hr=152)
+        if what == 'power': await p.wait(1500); await run_at(p, 6, 0)
         assert not await p.seen('tell'), what; assert 'taken back' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0
-        if what != 'limit': await p.c.close()
+        if what != 'power': await p.c.close()
     return p
 @test
 async def run_says_slow_down(b):
@@ -567,11 +596,11 @@ async def pick_run(p, steps=RUN):
     p.runs = [('Intervals', steps)]; p.rides = [('Bike day', STEADY)]; await p.mode('run'); await p.p.click('#icu summary'); await p.p.fill('#key', 'pretend'); await p.p.click('#load'); await p.p.wait_for_function("!document.querySelector('#load').disabled")
 @test
 async def run_workout_from_intervals(b):
-    p = await Page().open(b); await pick_run(p); t = await p.text('rides'); assert 'Intervals' in t and 'Bike day' not in t and 'up to 7.8 mph' in t and '50 min can follow DFA' in t, t; await p.p.click('#rides button'); assert '5.6–6.5 mph' in await p.text('pSteps') and not await p.seen('runMin'), await p.text('pSteps'); await p.shot('run-plan')
+    p = await Page().open(b); await pick_run(p); t = await p.text('rides'); assert 'Intervals' in t and 'Bike day' not in t and 'up to 7.8 mph' in t and '50 min of endurance' in t, t; await p.p.click('#rides button'); assert '5.6–6.5 mph' in await p.text('pSteps') and not await p.seen('runMin'), await p.text('pSteps'); await p.shot('run-plan')
     await start_run(p, runMin=None); await run(p, 3); t = (await p.text('tell')).replace('\n', ' '); assert '5.4 mph for 2:00' in t and 'Warm-up, step 1 of 6' in t, t; await p.wait(1500); assert 'Set the belt to 5.4' in (await p.js('__said'))[0], await p.js('__said')
     assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and await p.seen('editBtn')
     await run(p, 122); t = (await p.text('tell')).replace('\n', ' '); assert '7.6 mph for 1:00' in t and 'Threshold' in t, t; await p.shot('tell-step'); assert 'Following the plan: 7.4–7.8 mph' in await p.text('why'), await p.text('why')
-    assert 'Planned speed' in await p.p.text_content('#chart') and await p.js("[...document.querySelectorAll('#chart path[fill=\"#2c5fa8\"]')].map(x => x.getAttribute('opacity')).sort().join()") == '0.72,1', 'planned speeds are not on the graph, before and after now'; await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'Then DFA' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
+    assert 'Planned speed' in await p.p.text_content('#chart') and await p.js("[...document.querySelectorAll('#chart path[fill=\"#2c5fa8\"]')].map(x => x.getAttribute('opacity')).sort().join()") == '0.72,1', 'planned speeds are not on the graph, before and after now'; await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'warns you to slow down' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
     for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
         await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.js('scrollTo(0, 0)'); m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, above: r('#above').bottom, dock: r('#dock').top }; })()"); assert m['over'] == 0 and max(m['chart'], m['above']) <= m['dock'] + 1, (name, m)
     assert await p.js('__cmds.length') == 0; await reopen(p); assert await p.text('resumeBtn') == 'Continue the last run'; await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert '6 of 6' in await p.text('stepName'); return p
@@ -623,7 +652,9 @@ async def plan_instead_of_dfa_takes_back_dfa_advice(b):
     async def apply(p, **f):
         await p.js("([f, off]) => { document.querySelector('#editBtn').click(); for (const k in f) document.querySelector('#' + k).value = f[k]; if (off) document.querySelector('#eD0').checked = false; document.querySelector('#eApply').click(); }", [f, not f]); assert not await p.seen('edit'), await p.text('eErr')
     for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_target': 1.2})):
-        p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210, **({'target': .8, 'floor': .6} if at1 == 200 else {})); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True); assert n and what in await p.text('tell') and 'DFA' in await p.text('tell'), (what, await p.text('tell'))
+        if 'up' in what: p = await watt_run(b, 205, runHr=200, runHard=210); n = await told(p, 60, 205)
+        else: p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True)
+        assert n and what in await p.text('tell') and ('Power averaged' if 'up' in what else 'DFA') in await p.text('tell'), (what, await p.text('tell'))
         if spoken: await p.wait(1500)
         said = await p.js('__said.length'); await apply(p, **f); assert not await p.seen('tell'), (what, f, 'old advice is still on the screen'); await p.wait(1500); assert await p.js('__said.length') == said, (what, f, 'old advice was spoken after it was taken back'); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False, runHr=105); assert await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); await apply(p); assert await p.seen('tell') and 'over your limit of 105' in await p.text('tell'), 'the heart rate warning went with it'; await p.c.close()
@@ -803,8 +834,9 @@ async def nap(p, secs, first=''):
 async def run_speed_advice_from_before_a_sleep_is_gone(b):
     """Also in the same step and with heart rate back at once. Shown, still to be spoken, up and down"""
     for word, o in (('Speed up', {}), ('Slow down', {'hr': 200})):   # slow down: heart rate over the limit
-        p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195)
-        assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, **o) and word in await p.text('tell'), f'test set-up: no {word}'; await p.js('window.__said.length = 0; speechSynthesis.cancel = () => { __said.length = 0; }'); step = await p.text('stepName')
+        if o: p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195)
+        else: p = await watt_run(b, 205, runHr=190, runHard=195)
+        assert await told(p, 60, 0 if o else 205, **o) and word in await p.text('tell'), f'test set-up: no {word}'; await p.js('window.__said.length = 0; speechSynthesis.cancel = () => { __said.length = 0; }'); step = await p.text('stepName')
         await nap(p, 8); assert not await p.seen('tell'), f'still says {word} after a sleep'; await run(p, 5, w=0); assert not await p.seen('tell') and await p.js('__said') == [] and await p.text('stepName') == step, await p.js('__said'); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False, at1=200, runHr=190, runHard=195); await p.js("() => { const w = setTimeout; window.setTimeout = (f, ms, ...a) => ms === 1100 ? (window.__speak = f, 0) : w(f, ms, ...a); }")
     assert await p.until(900, lambda: p.seen('tell'), 1, strapOnly=True, hr=200); await p.js('window.__said.length = 0'); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 8000).toISOString()')); await p.js('__speak()'); assert await p.js('__said') == [], 'an overdue timer spoke old advice'; return p

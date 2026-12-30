@@ -146,7 +146,8 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <label>Heart rate ceiling<input type="number" id="runCeil" step="1" min="90" max="230"></label>
 <label>Heart rate limit, hard steps<input type="number" id="runHard" step="1" min="90" max="230"></label>
 </div>
-<p class="soft">The app tells you when to speed up or slow down, by sound, voice and on the screen. You change the belt yourself. On steps that follow DFA it says slow down after two and a half minutes over the heart rate limit, or at once over the ceiling. In the last third, heart rate may drift up to the ceiling while DFA is clearly over your floor. On other steps it says so soon after going over the limit.</p></div>
+<p class="soft">The app tells you when to speed up or slow down, by sound, voice and on the screen. You change the belt yourself. On endurance steps it says slow down after two and a half minutes over the heart rate limit, or at once over the ceiling. In the last third, heart rate may drift up to the ceiling while DFA is clearly over your floor. On other steps it says so soon after going over the limit.</p>
+<p class="soft">On endurance steps your planned watts are the target. The app says speed up only when Stryd's power stays more than 5% under them while heart rate and DFA are fine, and slow down when it stays more than 5% over. Without planned watts or without Stryd it never says speed up there.</p></div>
 <div class="bikeOnly"><h2>Ride</h2>
 <div class="grid" id="simple">
 <label>Warm-up (min)<input type="number" id="wu" min="0" max="60"></label>
@@ -187,7 +188,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 16</p>
+<p class="soft">Version 17</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -718,23 +719,45 @@ const parseRun = d => d.byteLength < 4 ? null : { mph: d.getUint16(1, true) / 25
 const turning = (a, b) => { const t = (b[1] - a[1]) & 65535, n = (b[0] - a[0]) & 65535; return t && n ? n * 61440 / t : null; };
 /* Pods count one foot or both. Nobody runs under 120 steps a minute, so a lower number is one foot */
 const stepsPerMin = c => c == null ? null : Math.round(c < 120 ? c * 2 : c);
-/* Treadmill: when to tell the runner to change speed. DFA swings by itself at a steady effort, so this looks at four minutes of
+/* Endurance steps: is the measured power over or under the planned one? By the average of three minutes, and still so in the last half minute, by more
+   than 5% and 10 W, with two thirds of the time on that side, so a short surge says nothing. It starts over with every step (key), a pause and a gap. high, low: enough to say so. over, under: the last half minute
+   is still on that side, so what was said still counts. low also needs power that comes from running: walking or standing is no reason to ask for more */
+const POWER = { span: 180, last: 30, share: .05, watts: 10, full: .9, most: 2 / 3, again: 600, after: 600 };
+class PowerTarget {
+  constructor() { this.reset(); }
+  reset() { this.rows = []; this.hi = this.lo = null; this.high = this.low = this.over = this.under = false; this.text = this.say = ''; }
+  /* x: {key: the step, power (null when not fresh), lo, hi: the planned watts, null without}. Returns this */
+  tick(x) {
+    if (x.key !== this.key || x.hi == null) this.reset(); this.key = x.key; if (x.hi == null) { this.say = 'No planned watts for this step.'; return this; }
+    this.lo = x.lo ?? null; this.hi = x.hi; this.rows.push([x.power ?? null, this.lo, x.hi]); if (this.rows.length > POWER.span) this.rows.shift();
+    const got = l => l.filter(v => v[0] != null), all = got(this.rows), last = got(this.rows.slice(-POWER.last)), full = this.rows.length === POWER.span && all.length >= POWER.span * POWER.full;
+    const half = last.length >= POWER.last * POWER.full, off = (l, i) => mean(l.map(v => v[0] - v[i])), room = w => Math.max(POWER.watts, w * POWER.share), aim = this.lo == null ? `up to ${this.hi}` : this.lo === this.hi ? this.hi : `${this.lo}–${this.hi}`;
+    const runs = v => v[0] != null && v[1] != null && v[0] > v[1] / 2;
+    this.over = half && x.power != null && off(last, 2) > 0; const side = f => all.filter(f).length >= POWER.span * POWER.most;
+    this.high = full && this.over && side(v => v[0] > v[2]) && Math.min(off(all, 2), off(last, 2)) > room(x.hi);
+    this.under = half && this.lo != null && runs(this.rows[this.rows.length - 1]) && off(last, 1) < 0; this.low = full && this.under && this.rows.filter(runs).length >= POWER.span * POWER.full && side(v => v[0] < v[1]) && Math.max(off(all, 1), off(last, 1)) < -room(this.lo);
+    this.text = all.length ? `Power averaged ${Math.round(mean(all.map(v => v[0])))} W over three minutes, your target is ${aim} W.` : '';
+    this.say = x.power == null ? 'No power readings.' : this.rows.length < POWER.span ? `Power average in ${left(POWER.span - this.rows.length)}.` : !full ? 'Too few power readings.' : `Power ${Math.round(mean(all.map(v => v[0])))} W, target ${aim} W.`; return this;
+  }
+}
+/* Treadmill: when to tell the runner to change speed. Planned watts are the target of an endurance step: only power under them asks for more speed, and only while
+   heart rate and DFA are fine. A high DFA alone never does. DFA swings by itself at a steady effort, so this looks at four minutes of
    it, allows some room around the goal and leaves minutes between two pieces of advice. Slowing down for DFA under the floor or a high heart rate comes sooner.
    A change of speed that the foot pod sees also starts the wait again */
 const COACH = { avg: 240, first: 600, floorWait: 180, hrWait: 120, big: .3 };   // band, wait and small come from the sensitivity
 class Coach {
   sens = 2;
-  constructor(t = 0) { this.at = -999; this.text = ''; this.reset(t); }
+  constructor(t = 0) { this.at = this.back = this.powAt = -999; this.text = ''; this.reset(t); }
   /* After a pause: DFA starts over, so nothing measured before counts */
   reset(t) { this.from = this.changed = t; this.a = []; this.hr = []; this.sp = []; this.base = null; this.over = 0; this.driftAt = -999; }
   /* A second in which nothing was measured, because the phone had put the page to sleep. It takes its place in the averages, as a gap */
   missed() { this.a.push(null); this.a = this.a.slice(-COACH.avg); this.hr.push(null); this.hr = this.hr.slice(-60); this.sp = []; this.over = 0; }
-  /* x: {t, alpha, without and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA, and on a step that does: heart: a HeartCap, which then replaces the limit for "slow down", drift and most: percent}. Returns {by: mph, why} or null */
+  /* x: {t, alpha, without and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA, and on a step that does: heart: a HeartCap, which then replaces the limit for "slow down", drift and most: percent, pow: a PowerTarget}. Returns {by: mph, why} or null */
   tick(x) {
     const { t } = x, C = { ...COACH, ...SENS[this.sens].run }, keep = (l, v, n) => { l.push(v); while (l.length > n) l.shift(); }, clean = x.alpha != null && x.artifacts <= MAX_ARTIFACTS;
     keep(this.a, clean ? [x.alpha, x.artifacts, least(x)] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
     if (this.sp.length === 10) { const v = mean(this.sp); this.base ??= v; if (Math.abs(v - this.base) >= .25) { this.base = v; this.changed = t; } }
-    const tell = (by, why, text, key) => { this.at = t; this.text = text; return { by, why, key }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
+    const tell = (by, why, text, key) => { this.at = t; if (by < 0) this.back = t; this.text = text; return { by, why, key }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
     this.over = hr != null && x.hr != null && hr > x.limit ? this.over + 1 : 0;
     if (x.heart) {
       this.over = 0; if (x.heart.act) { if (x.heart.high ? x.heart.alarm(t, C.hrWait) : t - this.at >= C.hrWait) return tell(-C.big, x.heart.text, 'Heart rate over your limit.', 'heart'); this.text = 'Heart rate over your limit.'; return null; }
@@ -742,22 +765,27 @@ class Coach {
     if (this.over >= 20 && t - this.at >= C.hrWait) return tell(-C.big, `Heart rate ${Math.round(hr)} is over your limit of ${x.limit}.`, 'Heart rate over your limit.');
     if (this.over) { this.text = 'Heart rate over your limit.'; return null; }
     if (x.plan != null) { this.text = x.plan; return null; }   // a step that follows the plan, not DFA
-    if (x.hr == null) { this.text = 'No heart rate, so no speed advice.'; return null; }
+    const strong = () => { if (!x.pow?.high || t - this.powAt < POWER.again || t - Math.max(this.at, this.changed) < C.floorWait) return null; this.powAt = t; return tell(-C.small, x.pow.text, 'Power over your target.', 'power'); };   // the last reason to slow down. It needs neither heart rate nor DFA
+    if (x.hr == null) { const a = strong(); if (!a) this.text = 'No heart rate, so no speed advice.'; return a; }
     if (clean && x.med != null && x.med < x.floor && t - Math.max(this.at, this.changed) >= C.floorWait) return tell(-C.big, `DFA ${x.med.toFixed(2)} is under your floor of ${x.floor.toFixed(2)}.`, 'DFA under your floor.');
     if (x.heart && x.drift != null && x.drift >= x.most && !x.heart.ok && t - this.driftAt >= EASE.driftWait && t - Math.max(this.at, this.changed) >= C.floorWait) { this.driftAt = t; return tell(-C.small, `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.`, 'Heart rate has drifted up.', 'drift'); }
+    { const a = strong(); if (a) return a; }
     const next = Math.max(this.from, this.changed, this.at) + C.wait, good = this.a.filter(Boolean);
     if (t < next) { this.text = `Hold this speed. Next check in ${left(next - t)}.`; return null; }
     if (!clean || good.length < C.avg * .85) { this.text = 'Not enough clean heartbeats for speed advice.'; return null; }
-    const dfa = mean(good.map(v => v[0])), said = `DFA averaged ${dfa.toFixed(2)}, your goal is ${x.target.toFixed(2)}.`;
-    if (dfa < x.target - C.band) return tell(-C.small, said, 'DFA below your goal.');
-    if (dfa <= x.target + C.band) { this.text = 'On target. Hold this speed.'; return null; }
-    if (t < C.first) { this.text = `Above your goal. Speeding up can wait ${left(C.first - t)}.`; return null; }
-    if (mean(good.map(v => v[1])) > UP_ARTIFACTS) { this.text = 'Above your goal, but too many bad beats to speed up.'; return null; }
-    if (Math.min(least(x), mean(good.map(v => v[2]))) <= x.target + C.band) { this.text = 'DFA is not clearly above your goal all the time. Hold this speed.'; return null; }
-    const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) { this.text = 'Above your goal, but heart rate is close to your limit.'; return null; }
-    if (x.stale || x.hr > x.limit - 5) { this.text = x.stale ? 'Above your goal, but heart rate is not fresh.' : 'Above your goal, but heart rate is close to your limit.'; return null; }   // averages hide what happens this second
-    if (hr - mean(minute.slice(0, 20)) > 3) { this.text = 'Above your goal, but heart rate is still rising.'; return null; }
-    return tell(C.small, said, 'DFA above your goal.');
+    const dfa = mean(good.map(v => v[0])), fine = Math.max(x.floor, x.target - C.band);
+    if (dfa < x.target - C.band) return tell(-C.small, `DFA averaged ${dfa.toFixed(2)}, your goal is ${x.target.toFixed(2)}.`, 'DFA below your goal.');
+    if (!x.pow?.low) { this.text = `Hold this speed. ${x.pow?.say || 'DFA is fine.'}`; return null; }
+    const hold = why => { this.text = `Power is under your target, but ${why}`; return null; };
+    if (t < C.first) return hold(`speeding up can wait ${left(C.first - t)}.`);
+    if (t < this.back + POWER.after) return hold(`you were just told to slow down. Next check in ${left(this.back + POWER.after - t)}.`);
+    if (x.without == null || mean(good.map(v => v[1])) > UP_ARTIFACTS) return hold('there are too many bad beats to speed up.');
+    if (!(x.med > x.floor) || Math.min(least(x), mean(good.map(v => v[2]))) <= fine) return hold('DFA is not clearly high enough. Hold this speed.');
+    if (x.drift != null && x.drift >= x.most) return hold('heart rate has drifted up. Hold this speed.');
+    const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) return hold('heart rate is close to your limit.');
+    if (x.stale || x.hr > x.limit - 5) return hold(x.stale ? 'heart rate is not fresh.' : 'heart rate is close to your limit.');   // averages hide what happens this second
+    if (hr - mean(minute.slice(0, 20)) > 3) return hold('heart rate is still rising.');
+    return tell(C.small, x.pow.text, 'Power under your target.', 'low');
   }
 }
 /* ---- Endurance steps: the plan sets the power, and these two only say when to ease off ---- */
@@ -810,16 +838,20 @@ class HeartCap {
    a warning can be taken back when its reason is gone */
 const EASE = { dfa: 120, early: 300, wait: 300, hrWait: 120, driftWait: 600, watts: 10 };
 class Ease {
-  constructor() { this.last = -999; this.driftAt = -999; this.clear(); }
+  constructor() { this.last = this.driftAt = this.powAt = -999; this.clear(); }
   clear() { this.low = 0; this.why = []; }
-  /* x: {t: seconds ridden, on, hr, heart: a HeartCap, self: the guard lowers the power for heart rate itself, med, floor, drift, most}. Returns the reason to warn about now, or null */
+  /* x: {t: seconds ridden, on, hr, heart: a HeartCap, self: the guard lowers the power for heart rate itself, med, floor, drift, most, pow: a PowerTarget}. Returns the reason to warn about now, or null */
   tick(x) {
-    if (!x.on || x.hr == null) { this.clear(); return null; }
+    const was = this.why.some(w => w.key === 'power'), strong = () => {   // the last reason, and never in the way of another: it doesn't start their wait. It needs no heart rate
+      if (!x.pow?.high && !(was && x.pow?.over)) return null; const w = { key: 'power', text: x.pow.text }; this.why.push(w);
+      if (!x.pow.high || this.why.length > 1 || x.t - this.last < EASE.wait || x.t - this.powAt < POWER.again) return null; this.powAt = x.t; return w;
+    };
+    if (!x.on || x.hr == null) { this.clear(); return x.on ? strong() : null; }
     this.low = x.med != null && x.med < x.floor && x.t >= EASE.early ? this.low + 1 : 0; this.why = [];
     if (x.heart?.act && !x.self) this.why.push({ key: 'hr', text: x.heart.text });
     if (this.low >= EASE.dfa) this.why.push({ key: 'dfa', text: `DFA ${x.med.toFixed(2)} is under your floor of ${x.floor.toFixed(2)}.` });
     if (x.drift != null && x.drift >= x.most && !x.heart?.ok) this.why.push({ key: 'drift', text: `Heart rate has drifted up ${x.drift.toFixed(1)}% at the same power.` });
-    const since = x.t - this.last, due = !x.self && x.heart?.alarm?.(x.t, EASE.hrWait) ? this.why.find(w => w.key === 'hr') : this.why.find(w => since >= (w.key === 'hr' ? x.heart.high ? Infinity : EASE.hrWait : EASE.wait) && (w.key !== 'drift' || x.t - this.driftAt >= EASE.driftWait)); if (!due) return null;
+    const since = x.t - this.last, due = !x.self && x.heart?.alarm?.(x.t, EASE.hrWait) ? this.why.find(w => w.key === 'hr') : this.why.find(w => since >= (w.key === 'hr' ? x.heart.high ? Infinity : EASE.hrWait : EASE.wait) && (w.key !== 'drift' || x.t - this.driftAt >= EASE.driftWait)); if (!due) return strong(); strong();
     this.last = x.t; if (this.why.some(w => w.key === 'drift')) this.driftAt = x.t; return due;
   }
 }
@@ -949,7 +981,7 @@ let ridesFor = false; let treadmill = false; const runMode = () => treadmill, mo
 const guided = () => !runMode() && $('ticked').value === 'guide'; if (saved.guide) $('ticked').value = 'guide';
 const showTicked = () => {
   const g = guided(); $('ceilBox').hidden = !g; $('driftBox').hidden = !g && !runMode(); $('startLab').textContent = g ? 'Power target (W)' : 'Start power (W)'; $('mainLab').textContent = g ? 'Endurance block (min)' : 'DFA block (min)';
-  $('tickedHelp').textContent = !g ? 'The app moves the power to keep DFA near your target, as far as the mode above allows.' : `The planned power is the target. The app warns you to ease off when DFA stays under your floor, or when heart rate climbs at the same power. ${$('mode').value === 'monitor' ? 'You change the power yourself, and drift needs the trainer connected here too. It also warns when heart rate stays' : 'One tap then takes 10 W off. It lowers the power by itself when heart rate stays'} over the easy limit for two and a half minutes, or goes over the ceiling. In the last third of the ride, heart rate may drift up to the ceiling while DFA is clearly over your floor. The drift limit is a rule of thumb.`;
+  $('tickedHelp').textContent = !g ? 'The app moves the power to keep DFA near your target, as far as the mode above allows.' : `The planned power is the target. The app warns you to ease off when DFA stays under your floor, when heart rate climbs at the same power, or when your power stays more than 5% over the target. ${$('mode').value === 'monitor' ? 'You change the power yourself, and drift needs the trainer connected here too. It also warns when heart rate stays' : 'One tap then takes 10 W off. It lowers the power by itself when heart rate stays'} over the easy limit for two and a half minutes, or goes over the ceiling. In the last third of the ride, heart rate may drift up to the ceiling while DFA is clearly over your floor. The drift limit is a rule of thumb.`;
 };
 const checkTip = () => { const c = store.get('bikecheck'); $('chkBox').hidden = $('mode').value === 'monitor' || runMode(); $('chkText').textContent = `Very easy power, before your workout. ${c ? `Last check ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${c.bad ? 'problem found' : c.skipped ? 'no problem found, but not complete' : 'all fine'}.` : 'Not done yet on this phone, so it is switched on. Once everything is fine, it switches itself off.'}`; };
 { const c = store.get('bikecheck'); $('chk').checked = !c || !!c.bad || !!c.skipped; }   // on until the bike has passed once
@@ -1158,7 +1190,7 @@ function steps(s) {
 function showPlan() {
   if (!plan) for (const x of $('rides').querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');
   $('planned').hidden = !plan; $('simple').hidden = $('runLen').hidden = !!plan; if (!plan) return;
-  $('pHelp').textContent = plan.run ? 'Ticked steps follow DFA. In the others the app says which speed to set.' : guided() ? 'Ticked steps are your endurance steps: planned power, with warnings to ease off. The others hold their planned power without them.' : 'Ticked steps follow DFA. The others hold their planned power.'; $('clearPlan').textContent = plan.run ? 'Use a simple run instead' : 'Use a simple ride instead';
+  $('pHelp').textContent = plan.run ? 'Ticked steps are your endurance steps: planned watts are the target, and heart rate, DFA and drift say when to slow down. In the others the app says what to set.' : guided() ? 'Ticked steps are your endurance steps: planned power, with warnings to ease off. The others hold their planned power without them.' : 'Ticked steps follow DFA. The others hold their planned power.'; $('clearPlan').textContent = plan.run ? 'Use a simple run instead' : 'Use a simple ride instead';
   $('pName').textContent = plan.name; $('pSteps').replaceChildren(...plan.steps.map((s, i) => {
     const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'), t = document.createElement('span');
     l.className = 'check'; c.type = 'checkbox'; c.checked = s.dfa; c.disabled = s.hard; c.onchange = () => { s.dfa = c.checked; };
@@ -1171,12 +1203,12 @@ function rideButton(ev) {
   const b = document.createElement('button'), n = document.createElement('span'), t = document.createElement('span'), i = document.createElement('small'), bad = ev.steps.problems, w = ev.steps.flatMap(s => [s.lo, s.hi]), dfa = ev.steps.filter(s => s.dfa).reduce((a, s) => a + s.dur, 0);
   n.textContent = ev.name; t.textContent = ev.steps.length && !bad.length ? clock(ev.steps.reduce((a, s) => a + s.dur, 0)) : '';
   const fast = ev.steps.map(s => s.mph).filter(Boolean).flat();
-  i.textContent = ev.run ? (bad.length || !ev.steps.length ? `Can't be used here: ${bad.length ? bad.join(', ') : 'it has no steps'}. Use your watch for it.` : `${fast.length ? `up to ${Math.max(...fast)} mph, ` : ''}${dfa ? `${Math.round(dfa / 60)} min can follow DFA` : 'no long easy step for DFA'}`) : bad.length || !ev.steps.length ? `Can't be used here: ${bad.length ? bad.join(', ') : 'it has no steps'}. Ride it in TrainerDay.` : `${Math.min(...w)}–${Math.max(...w)} W, ${dfa ? `${Math.round(dfa / 60)} min can follow DFA` : 'no long steady step for DFA'}`;
+  i.textContent = ev.run ? (bad.length || !ev.steps.length ? `Can't be used here: ${bad.length ? bad.join(', ') : 'it has no steps'}. Use your watch for it.` : `${fast.length ? `up to ${Math.max(...fast)} mph, ` : ''}${dfa ? `${Math.round(dfa / 60)} min of endurance` : 'no long easy step'}`) : bad.length || !ev.steps.length ? `Can't be used here: ${bad.length ? bad.join(', ') : 'it has no steps'}. Ride it in TrainerDay.` : `${Math.min(...w)}–${Math.max(...w)} W, ${dfa ? `${Math.round(dfa / 60)} min can follow DFA` : 'no long steady step for DFA'}`;
   b.type = 'button'; b.append(n, t, i); b.disabled = !!bad.length || !ev.steps.length; b.setAttribute('aria-pressed', 'false'); b.onclick = () => pick(ev, b); return b;
 }
 function pick(ev, b) {
   plan = ev; showPlan(); say(); for (const x of $('rides').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
-  if (ev.run) { if (!ev.steps.some(s => s.dfa)) say('None of these steps is a long, easy one, so none follows DFA. The app says the speeds.'); return $('planned').scrollIntoView({ block: 'center' }); }
+  if (ev.run) { if (!ev.steps.some(s => s.dfa)) say('None of these steps is a long, easy one, so none has the endurance rules. The app says the speeds.'); return $('planned').scrollIntoView({ block: 'center' }); }
   if (!profile?.ftp && ev.steps.ftp) { $('oFtp').value = Math.round(ev.steps.ftp); $('oFtp').onchange(); }
   const d = ev.steps.find(s => s.dfa);
   if (d && !guided()) $('start').value = Math.max(Number($('min').value), Math.min(d.lo, Number($('max').value)));
@@ -1261,7 +1293,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 16`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 17`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1270,7 +1302,7 @@ async function begin(from) {
     $('go').disabled = true; await free(); sending = true; armed = true; const ok = await takeControl(); sending = false; $('go').disabled = false; opening = false;
     if (!ok) { armed = false; return say(`The trainer did not hand over control. ${trainerError} Close TrainerDay and other trainer apps, then try again.`); }
   }
-  R = { s, steps: from ? from.steps : [...check, ...steps(s).map(x => s.guide ? { ...x, guide: !!x.dfa, dfa: false } : x)], i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? `${from.s.run ? 'Run' : 'Ride'} restored.` : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, part: from?.part ?? 0, redo: false, free: 0, okAt: Date.now(), warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, checked: from?.checked, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, hrAt: Date.now(), coach: s.run ? new Coach(from?.el ?? 0) : null, drift: new Drift(), ease: new Ease(), heart: new HeartCap(), easing: null };
+  R = { s, steps: from ? from.steps : [...check, ...steps(s).map(x => s.guide ? { ...x, guide: !!x.dfa, dfa: false } : x)], i: from?.i ?? 0, t: from?.t ?? 0, el: from?.el ?? 0, rode: from?.rode ?? from?.el ?? 0, c: new Controller(s), g: new Guard(), data: from?.data ?? [], log: from?.log ?? [], riding: false, held: !!from, why: from ? `${from.s.run ? 'Run' : 'Ride'} restored.` : '', idle: 0, since: 0, dfa: null, over: false, hardEnd: from?.hardEnd ?? null, out: null, top: from?.top ?? Infinity, stopAt: from ? from.at : null, before: from?.before ?? null, back: null, flat: 0, flatAt: -999, chunk: from?.chunk ?? 0, saved: from?.data.length ?? 0, part: from?.part ?? 0, redo: false, free: 0, okAt: Date.now(), warn: '', pct: from?.pct ?? 100, dial: 'watts', lowAt: -999, checked: from?.checked, mark: 0, sums: from?.sums ?? [], heavy: 0, pushing: 0, ramp: 0, sent: null, hrAt: Date.now(), coach: s.run ? new Coach(from?.el ?? 0) : null, drift: new Drift(), ease: new Ease(), heart: new HeartCap(), pow: new PowerTarget(), easing: null };
   for (const d of R.data) if (d[29] != null) driftOf(d);   // a ride that is continued: what it compared with is in its lines
   R.c.sens = opt.sens; if (R.coach) R.coach.sens = opt.sens;
   if (demo || watch) hear(begun);
@@ -1300,7 +1332,7 @@ function dropCues(n) {
 }
 const LONGEST_NAP = 3600; let napping = false;
 function catchUp(n) {
-  const was = R.i, end = Date.now(), beats = live.sec; napping = true; R.dfa = null;
+  const was = R.i, end = Date.now(), beats = live.sec; napping = true; R.dfa = null; R.pow.reset();
   for (let k = n; k > 0; k--) {
     R.data.push([R.el, null, null, null, null, null, null, 1, null, null, null, R.i + 1, null, end - k * 1000, 'The page was asleep.', '', null, 0, null, null, null, null, null, null, null, null, opt.sens + 1, null]);
     R.coach.missed(); R.rode++; advance();
@@ -1314,6 +1346,8 @@ const goalWatts = () => { const s = R.steps[R.i]; return s.dfa ? Math.min(R.s.ab
 const limitNow = () => { const s = R.steps[R.i]; return Math.round(s.hard && !s.dfa ? R.s.hrhard : fadedLimit(R.s.hrcap, R.s.hrhard, R.hardEnd == null ? null : R.el - R.hardEnd)); };
 /* The steps with the endurance rules: ticked ones, in a run or with a power target on the bike */
 const endurance = s => R.s.run ? !!s.dfa : !!s.guide;
+/* The planned watts of an endurance step. In a run they come from the workout: a speed or heart rate gives none, and "up to 200 W" has no lower end */
+const wattGoal = s => { const g = s.goal; return !endurance(s) ? {} : !R.s.run ? watching() && !s.ramp ? { lo: s.lo, hi: s.hi } : { lo: goalWatts(), hi: goalWatts() } : g?.unit === 'W' ? { lo: g.lo < g.hi / 2 ? null : g.lo, hi: g.hi } : {}; };
 /* The last third of the whole session, as it is planned now */
 const late = () => R.el >= (R.el - R.t + R.steps.slice(R.i).reduce((a, s) => a + s.dur, 0)) * 2 / 3;
 /* What is really being asked of the bike: never more than the guard last allowed */
@@ -1329,8 +1363,8 @@ function withdraw() { stopEasing(); if (!R.upAsk && !R.back?.asked) return; if (
 /* A warning to ease off on an endurance step. The app never does it by itself. With a trainer it controls, one tap does. In Watch only the rider does it */
 function warnEase(why) {
   const w = watching() ? null : Math.round(inForce()), to = w == null ? null : Math.max(EASIEST, w - EASE.watts); R.easing = why.key; note(`Ease off: ${why.text}`); SOUND.low();
-  if (w == null || to >= w) {
-    const box = $('tell'); box.className = ''; box.firstChild.textContent = w == null ? `▼ Ease off\nabout ${EASE.watts} W` : '▼ Ease off\nor take a break'; box.lastChild.textContent = why.text; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(stopEasing, 45000);
+  if (w == null || to >= w || why.key === 'power') {   // power over the target: the way back is the target itself
+    const box = $('tell'); box.className = ''; box.firstChild.textContent = why.key === 'power' ? `▼ Ease off\nto about ${R.pow.hi} W` : w == null ? `▼ Ease off\nabout ${EASE.watts} W` : '▼ Ease off\nor take a break'; box.lastChild.textContent = why.text; box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(stopEasing, 45000);
   } else askRider(`${why.text} Ease off to ${to} W?`, `Ease off to ${to} W`, () => {
     R.easing = null; const s = R.steps[R.i]; if (!s.guide || !R.riding) return; s.ease = Math.min(s.ease ?? Infinity, to, Math.max(EASIEST, Math.round(inForce()))); note(`You: eased off to ${s.ease} W`); draw(); chart();
   }, 'Keep going', () => { R.easing = null; note('You: keep going'); });
@@ -1384,7 +1418,7 @@ function second() {
     const away = R.stopAt ? (Date.now() - R.stopAt) / 1000 : 0; R.stopAt = null;
     if (R.back) R.back.from = R.data.length; if (away > 30 && !watch && opt.brk) backFromBreak(away);
     if (R.el) hear('pedaling'); if (R.steps[R.i].check) tellCheck();
-    R.riding = true; R.heart.reset(); R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); R.belt = null; if (R.steps.length > 1 || R.steps[0].aim) tellStep(); } live.rr = []; live.sec = []; }
+    R.riding = true; R.heart.reset(); R.pow.reset(); R.since = 0; R.ramp = 0; R.sent = null; R.heavy = 0; R.pushing = 0; R.c.reset(R.rode); R.g.reset(); R.g.gone = gone; if (run) { R.coach.reset(R.el); R.belt = null; if (R.steps.length > 1 || R.steps[0].aim) tellStep(); } live.rr = []; live.sec = []; }
   if (R.riding && R.idle >= 3) { R.riding = false; R.heavy = 0; if (R.el) { R.stopAt ??= Date.now() - 3000; R.free = 0; hear('stopped pedaling'); } withdraw(); }
   if (!R.riding) {
     if (R.stopAt && R.el && !R.wasStopped) { const h = R.data.slice(-63, -3).map(d => d[4]).filter(v => v != null); if (h.length > 20 && !R.back) R.before = mean(h); } R.wasStopped = true;
@@ -1409,6 +1443,7 @@ function second() {
   const stale = Date.now() - live.hAt > 2500, cap = run ? runTop() : limitNow(), end = endurance(s);   // after a hard step the cap comes down over three minutes, like everywhere: heart rate needs that time to fall
   if (!watch && s.guide) R.c.read({ t: R.rode, dfa: R.dfa, hr });
   if (end) R.heart.tick({ hr, cap, ceiling: run ? R.s.runCeil : R.s.hrceil, late: late(), dfa: R.c.over(R.dfa) }); else R.heart.reset();
+  R.pow.tick({ key: s, power: pw, ...wattGoal(s) });
   const drift = driftOf([R.el, null, pw, null, hr, ...Array(8), Date.now(), ...Array(15), end ? 1 : 0]);
   if (!watch) {
     g = drive(R.g, R.c, { t: R.rode, hr, stale, cad, limit: end ? R.heart.limit : cap, cap, want, abs: R.s.abs, top: R.top, min: R.s.min, dfa: s.dfa, asks: (R.s.mode !== 'full' && !R.lift) || R.ease.why.length > 0, dfaNow: R.dfa, power: pw, ok: confirmed() && conf.watts != null, heavy: R.heavy >= 3 || R.pushing >= 3 || !!R.flat });
@@ -1423,9 +1458,9 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const top = R.upLimit = runTop(); takeBack(); checkReason(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, without: R.dfa?.without, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, heart: end ? R.heart : null, drift, most: R.s.drift, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = R.upLimit = runTop(); takeBack(); checkReason(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, without: R.dfa?.without, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, heart: end ? R.heart : null, drift, most: R.s.drift, pow: R.pow, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!s.guide) { R.ease.clear(); stopEasing(); } else {
-    const why = R.ease.tick({ t: R.rode, on: true, hr, heart: R.heart, self: !watch, med: R.c.med, floor: R.c.floor, drift, most: R.c.drift });
+    const why = R.ease.tick({ t: R.rode, on: true, hr, heart: R.heart, self: !watch, med: R.c.med, floor: R.c.floor, drift, most: R.c.drift, pow: R.pow });
     if (R.easing && !R.ease.why.some(x => x.key === R.easing)) { stopEasing(); note('Ease off taken back: the reason is gone'); }
     if (why) { stopEasing(); if (R.upAsk) { R.upAsk = false; closeAsk(); } warnEase(why); }   // it goes before an offer to go back up
   }
@@ -1562,22 +1597,27 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why); R.reason = a.key ?? null; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why) || a.key === 'low'; R.reason = a.key ?? null; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : a.key ? () => R?.reason === a.key : null);
 }
-/* "Slow down" for drift, or for the cap or ceiling, stands only as long as its reason */
+/* "Slow down" for drift, power, or for the cap or ceiling, stands only as long as its reason */
 function checkReason() {
-  if (!R.reason) return; const on = endurance(R.steps[R.i]), hr = fresh(live.hr, live.hAt, 6), d = R.drift.now;
-  if (hr != null && (R.reason === 'heart' ? on ? R.heart.act : hr > R.upLimit : on && d != null && d >= R.s.drift && !R.heart.ok)) return; untell(); note('Slow down taken back: the reason is gone');
+  if (!R.reason || R.up) return; const on = endurance(R.steps[R.i]), hr = fresh(live.hr, live.hAt, 6), d = R.drift.now;
+  if (R.reason === 'power' ? on && R.pow.over : hr != null && (R.reason === 'heart' ? on ? R.heart.act : hr > R.upLimit : on && d != null && d >= R.s.drift && !R.heart.ok)) return; untell(); note('Slow down taken back: the reason is gone');
 }
-/* "Speed up" stands only as long as heart rate is there and under the limit. It is looked at again before it is spoken, and every second */
-const upHolds = () => { const hr = fresh(live.hr, live.hAt); return hr != null && hr < R.upLimit; };
+/* "Speed up" stands only as long as heart rate is there and under the limit, and when it was for low power, as long as that and DFA hold too. It is
+   looked at again before it is spoken, and every second. Returns what is wrong, or null */
+const upWrong = () => {
+  const hr = fresh(live.hr, live.hAt), d = R.dfa; if (hr == null) return 'no heart rate'; if (hr >= R.upLimit) return 'heart rate is at your limit'; if (R.reason !== 'low') return null;
+  if (!endurance(R.steps[R.i])) return 'this step follows the plan'; if (!d || d.artifacts > MAX_ARTIFACTS || !(least(d) > R.c.floor)) return 'DFA is not clear';
+  return fresh(pod.power, pod.pAt) == null ? 'no power from Stryd' : R.pow.under ? null : 'power is no longer low';
+};
+const upHolds = () => !upWrong();
 /* A faster step was taken back or skipped while it was on the screen: nobody knows if the runner did it already */
 const unsure = () => { if (R.up && R.was !== undefined && R.belt) R.belt.lo = R.was && R.was.unit === R.belt.unit ? Math.min(R.was.lo, R.belt.lo) : 0; };
 function takeBack() {
-  if (!R.up || upHolds()) return; unsure(); const gone = fresh(live.hr, live.hAt) == null; untell();
-  note(`Speed up taken back: ${gone ? 'no heart rate' : 'heart rate is at your limit'}`); SOUND.low();
+  const why = R.up && upWrong(); if (!why) return; unsure(); untell(); note(`Speed up taken back: ${why}`); if (!/^power is/.test(why)) SOUND.low();   // no sound when the runner simply did it
 }
 /* The bike check */
 function tellCheck() {
@@ -1600,7 +1640,7 @@ const pull = s => { if (s.name === 'Cool-down') return 'easier'; const a = effor
 function tellStep() {
   R.dfaSaid = false; R.reason = null; unsure(); R.upLimit = runTop(); const first = R.el === 0 && fresh(live.hr, live.hAt) == null, up = !first && pull(R.steps[R.i]) !== 'easier'; /* first: the run begins before the first heartbeat came in */ R.cueWait = up && !upHolds(); if (R.cueWait) return tellHold(); const e = effort(R.steps[R.i]); R.was = up ? R.belt : undefined; R.belt = e && { unit: e.unit, lo: e.v, hi: e.v };
   const s = R.steps[R.i], belt = beltFor(s.mph), long = s.dur - R.t, box = $('tell'); box.className = 'step';
-  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. Then DFA fine-tunes it.' : '.'}`; R.up = up; R.said = { i: R.i, at: Date.now(), up };
+  box.firstChild.textContent = `${belt ? `${belt.toFixed(1)} mph` : s.aim || s.name}\nfor ${left(long)}`; box.lastChild.textContent = `${s.name}, step ${R.i + 1} of ${R.steps.length}${s.dfa ? '. The app warns you to slow down.' : '.'}`; R.up = up; R.said = { i: R.i, at: Date.now(), up };
   box.hidden = false; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 15000);
   speak(`${s.name}. ${belt ? `Set the belt to ${belt.toFixed(1)}` : s.aim.replace('–', ' to ').replace('bpm', 'beats a minute').replace(/W$/, 'watts')}. ${long < 100 ? `${long} seconds` : `${Math.round(long / 6) / 10} minutes`}.`, up ? () => R?.up && upHolds() : null);
 }
@@ -1809,7 +1849,7 @@ function openEditor() {
     m.type = 'number'; m.id = 'eM' + i; m.min = 0; m.step = 'any'; m.inputMode = 'decimal'; m.value = shown.steps[i]; m.style.width = '96px'; m.setAttribute('aria-label', `Minutes in step ${i + 1}`);
     li.append(l, m); return li;
   }));
-  $('eTicked').textContent = R.s.guide ? 'Ticked steps have the warnings to ease off' : 'Ticked steps follow DFA'; $('eUpRow').hidden = watching(); $('eUp').checked = R.s.mode === 'full'; editor(true); $('edit').scrollIntoView({ block: 'start' });
+  $('eTicked').textContent = R.s.run ? 'Ticked steps have the endurance rules' : R.s.guide ? 'Ticked steps have the warnings to ease off' : 'Ticked steps follow DFA'; $('eUpRow').hidden = watching(); $('eUp').checked = R.s.mode === 'full'; editor(true); $('edit').scrollIntoView({ block: 'start' });
 }
 function applyEditor() {
   const run = R.s.run, before = [R.steps[R.i].dfa, R.s.target, R.s.floor].join(), v = {}, bad = (t, el) => { $('eErr').textContent = t; el?.focus(); };
@@ -1834,7 +1874,7 @@ function applyEditor() {
   R.steps.forEach((s, i) => {
     if (s.dur !== durs[i]) { s.dur = durs[i]; said.push(`step ${i + 1} is ${left(s.dur)}`); }
     const d = $('eD' + i).checked; if (R.s.guide) { if (!!s.guide !== d && !(d && s.hard)) { s.guide = d; said.push(`step ${i + 1} ${d ? 'has' : 'has no'} warnings to ease off`); if (i === R.i) { stopEasing(); c.reset(R.rode); } } return; }
-    if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? 'follows DFA' : run ? 'follows the plan' : 'holds its planned power'}`); if (i === R.i) { c.reset(R.rode); if (run) R.coach.reset(R.el); } }
+    if (!!s.dfa !== d && !(d && s.hard)) { const w = Math.max(EASIEST, Math.round(inForce())); s.dfa = d; delete s.fixed; if (i === R.i) { R.back = null; closeAsk(); if (d) c.watts = Math.min(c.max, w); else s.fixed = w; } said.push(`step ${i + 1} ${d ? run ? 'has the endurance rules' : 'follows DFA' : run ? 'follows the plan' : 'holds its planned power'}`); if (i === R.i) { c.reset(R.rode); if (run) R.coach.reset(R.el); } }
   });
   if (run) {   // what is on the screen, or about to be spoken, has to fit the new settings at once
     R.upLimit = runTop(); takeBack(); checkReason();
