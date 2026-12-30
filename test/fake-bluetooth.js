@@ -23,11 +23,15 @@ Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o 
 Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => new EventTarget() } });
 const erg = b => b[1] + 256 * b[2];
 window.__asked = () => { const l = __cmds.filter(x => x[0] === 5 || x[0] === 17).slice(-1)[0]; return !l ? null : l[0] === 5 ? erg(l) : 'flat'; };
-/* One second of riding. o: cad, power (fixed), extra (added to what was asked), hr (fixed), strapOnly */
+/* Beats of a hard, steady effort, which vary by a millisecond or two. later: ms by which this second's beats are longer, for a dip in heart rate */
+let hardLeft = 0, hardWas = 0, hardSeed = 12345;   // numbers of its own, so DFA is the same with every SEED
+window.__hard = later => { const out = [], rnd = () => (hardSeed = hardSeed * 48271 % 2147483647) / 2147483647, g = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.2832 * rnd()); for (hardLeft += 1000; hardLeft > 0;) { hardWas = .3 * hardWas + g(); const x = Math.round(425 + hardWas + later); out.push(x); hardLeft -= x; } return out; };
+/* One second of riding. o: cad, power (fixed), extra (added to what was asked), hr (fixed), strapOnly, hard (see above) */
 window.__sec = (o = {}) => {
   window.__r ??= new Rider(165); const cad = o.cad ?? 88, a = __asked(), r = __r.step(cad ? (a === 'flat' || a == null ? (o.strapOnly ? 130 : 60) : a) : 0, cad);
   const power = o.power ?? (cad ? r.power + (o.extra || 0) : 0);
   if (!o.strapOnly) try { const b = new DataView(new ArrayBuffer(8)); b.setUint16(0, 0x44, true); b.setUint16(4, cad * 2, true); b.setInt16(6, power, true); if (!__away) one('2ad2').oncharacteristicvaluechanged({ target: { value: b } }); } catch {}
+  if (o.hard != null) r.rr = __hard(o.hard);
   if (__nohr) return; const h = new DataView(new ArrayBuffer(2 + r.rr.length * 2)); h.setUint8(0, 16); h.setUint8(1, o.hr ?? r.hr); r.rr.forEach((x, i) => h.setUint16(2 + i * 2, Math.round(x * 1.024), true));
   if (window.__late) return void __late.push(h); one('2a37').oncharacteristicvaluechanged({ target: { value: h } });
 };

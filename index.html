@@ -179,7 +179,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 15.3</p>
+<p class="soft">Version 15.4</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -276,14 +276,15 @@ function repair(raw) {
   }
   return { rr, artifacts: Math.min(1, (bad + (raw.lost || 0)) / raw.length), kinds };
 }
-/* The slow trend of x: solves (I + lambda^2 D'D) z = x, D being second differences, by banded LDL' */
-function trend(x) {
+/* The slow trend of x: solves (I + lambda^2 D'D) z = x, D being second differences, by banded LDL'. The beats from .. to have no say in it */
+function trend(x, from = 0, to = 0) {
   const n = x.length, L = LAMBDA * LAMBDA, a = Array(n).fill(1), b = Array(n).fill(0), c = Array(n).fill(0), d = [], e = [], f = [], z = [];
   for (let r = 0; r < n - 2; r++) { a[r] += L; a[r + 1] += 4 * L; a[r + 2] += L; b[r] -= 2 * L; b[r + 1] -= 2 * L; c[r] += L; }
+  for (let i = from; i < to; i++) a[i]--;
   for (let i = 0; i < n; i++) {
     d[i] = a[i] - (i > 0 ? d[i - 1] * e[i - 1] ** 2 : 0) - (i > 1 ? d[i - 2] * f[i - 2] ** 2 : 0);
     e[i] = (b[i] - (i > 0 ? d[i - 1] * e[i - 1] * f[i - 1] : 0)) / d[i]; f[i] = c[i] / d[i];
-    z[i] = x[i] - (i > 0 ? e[i - 1] * z[i - 1] : 0) - (i > 1 ? f[i - 2] * z[i - 2] : 0);
+    z[i] = (i >= from && i < to ? 0 : x[i]) - (i > 0 ? e[i - 1] * z[i - 1] : 0) - (i > 1 ? f[i - 2] * z[i - 2] : 0);
   }
   for (let i = 0; i < n; i++) z[i] /= d[i];
   for (let i = n - 2; i >= 0; i--) z[i] -= e[i] * z[i + 1] + (i < n - 2 ? f[i] * z[i + 2] : 0);
@@ -296,18 +297,46 @@ function residual(y, s, n) {
   for (let i = 0; i < n; i++) { const dx = i - mx, dy = y[s + i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
   return Math.max(0, syy - sxy * sxy / sxx) / n;
 }
+/* A sudden change of heart rate, such as a dip of a few beats that is over in 20 seconds, can lift DFA for as long as it is in the two
+   minutes: at a hard effort the beats around it vary far less than the dip itself. So DFA is also worked out without the quarter of the
+   beats that lifts it most ("without"). The DFA shown stays as it is. Leaving out the highest part lowers any reading a little, usually by
+   under 0.10, so that much is given back. Not when it takes away far more than that: then one stretch did lift DFA, and what is left is
+   about right as it is. Two dips within two minutes, or one much longer than 30 s, still get through */
+const SPARE = .10, LIFTED = .25, lifted = d => d.alpha - d.without >= LIFTED;
+/* What DFA is at least, as the reason to go up (Controller, Coach) */
+const sureDfa = d => d.without == null ? d.alpha : lifted(d) ? d.without : d.without + SPARE;
+const slope = pts => { const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1])); return pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0); };
+/* sums[i]: running totals of the squares in all boxes of i + 4 beats. Leaves out the boxes that touch the beats from b to b + cut.
+   -Infinity: nothing varies outside this stretch */
+function slopeWithout(sums, b, cut) {
+  const pts = [];
+  for (let i = 0; i < sums.length; i++) {
+    const n = i + 4, p = sums[i], N = p.length - 1, lo = Math.max(0, b - n + 1), hi = Math.min(N, b + cut), rest = p[N] - p[hi] + p[lo];
+    if (!(rest > p[N] * 1e-9)) return -Infinity;
+    pts.push([Math.log(n), Math.log(rest / (N - hi + lo)) / 2]);
+  }
+  return slope(pts);
+}
+function boxSums(flat) {
+  const m = mean(flat), y = [], sums = []; flat.forEach((v, i) => y.push((y[i - 1] ?? 0) + v - m));
+  for (let n = 4; n <= 16; n++) { const p = [0]; for (let k = 0; k + n <= y.length; k++) p.push(p[k] + residual(y, k, n)); sums.push(p); }
+  return sums;
+}
+/* x: the beats, sums: their boxes. First finds the stretch, then takes it out of the slow trend as well, which it had bent on both sides */
+function withoutWorst(x, sums) {
+  const cut = x.length >> 2, last = x.length - cut; let low = Infinity, at = 0;
+  for (let b = 0; ; b = Math.min(b + 5, last)) { const v = slopeWithout(sums, b, cut); if (v < low) { low = v; at = b; } if (b === last) break; }
+  const slow = trend(x, at, at + cut), v = slopeWithout(boxSums(x.map((v, i) => i >= at && i < at + cut ? 0 : v - slow[i])), at, cut);
+  return Math.max(0, Math.min(low, v));
+}
 function dfaAlpha1(raw) {
   if (raw.length < MIN_BEATS) return null;
-  const { rr, artifacts, kinds } = repair(raw), avg = mean(rr), x = rr.map(v => v - avg), slow = trend(x), flat = x.map((v, i) => v - slow[i]), m = mean(flat), y = [], pts = [];
-  flat.forEach((v, i) => y.push((y[i - 1] ?? 0) + v - m));
-  for (let n = 4; n <= 16; n++) {
-    let sum = 0, k = 0;
-    for (; k + n <= y.length; k++) sum += residual(y, k, n);
-    if (!(sum > 0)) return null;
-    pts.push([Math.log(n), Math.log(sum / k) / 2]);
+  const { rr, artifacts, kinds } = repair(raw), avg = mean(rr), x = rr.map(v => v - avg), slow = trend(x), sums = boxSums(x.map((v, i) => v - slow[i])), pts = [];
+  for (let i = 0; i < sums.length; i++) {
+    const p = sums[i], k = p.length - 1; if (!(p[k] > 0)) return null;
+    pts.push([Math.log(i + 4), Math.log(p[k] / k) / 2]);
   }
-  const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1]));
-  return { alpha: pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0), artifacts, kinds, lost: raw.lost || 0 };
+  return { alpha: slope(pts), without: withoutWorst(x, sums), artifacts, kinds, lost: raw.lost || 0 };
 }
 
 /* ---- The controller: decides the watts of a DFA step, once a second ---- */
@@ -341,7 +370,7 @@ class Controller {
     const { t } = x, good = x.dfa && x.dfa.artifacts <= MAX_ARTIFACTS;
     this.hr = (this.hr || []).filter(h => h[0] > t - 60); if (x.hr) this.hr.push([t, x.hr]);
     if (!good) this.clear();                        // never steer on readings from before an interruption
-    else if (t % 5 === 0) this.a.push([t, x.dfa.alpha, x.dfa.artifacts]);
+    else if (t % 5 === 0) this.a.push([t, x.dfa.alpha, x.dfa.artifacts, sureDfa(x.dfa)]);
     this.a = this.a.filter(v => v[0] > t - 60);
     this.med = this.a.length >= 8 ? median(this.a.map(v => v[1])) : null;
     const say = text => { this.text = text; return null; }, since = t - this.changedAt;
@@ -363,6 +392,8 @@ class Controller {
     const need = Math.max(STEP_WAIT_S, S.wait * Math.max(this.wait, err > 0 ? UP_WAIT_S : DOWN_WAIT_S));
     if (since < need) return say(`DFA ${m} is ${err > 0 ? 'above' : 'below'} ${this.target.toFixed(2)}. Checking again in ${left(need - since)}.`);
     if (err < 0) return this.change(-size(err < -.15 ? 5 : 3), t, `DFA ${m} is below ${this.target.toFixed(2)}`, DOWN_WAIT_S);
+    // One short stretch must not be the reason to go up
+    if (median(this.a.map(v => v[3])) <= this.target + S.band) return say(`DFA ${m} is lifted by a short change in heart rate. Holding the power.`);
     // Raising the power needs every signal to be there and in order
     const now = this.hr.filter(h => h[0] > t - 10).map(h => h[1]), old = this.hr.filter(h => h[0] <= t - 40).map(h => h[1]), hr = mean(now);
     const no = Math.max(x.dfa.artifacts, ...this.a.map(v => v[2])) > UP_ARTIFACTS ? 'there were too many bad beats in the last minute to go up'
@@ -684,10 +715,10 @@ class Coach {
   reset(t) { this.from = this.changed = t; this.a = []; this.hr = []; this.sp = []; this.base = null; this.over = 0; }
   /* A second in which nothing was measured, because the phone had put the page to sleep. It takes its place in the averages, as a gap */
   missed() { this.a.push(null); this.a = this.a.slice(-COACH.avg); this.hr.push(null); this.hr = this.hr.slice(-60); this.sp = []; this.over = 0; }
-  /* x: {t, alpha and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA}. Returns {by: mph, why} or null */
+  /* x: {t, alpha, without and artifacts (null without a reading), med, hr, mph, target, floor, limit, plan: text when the step doesn't follow DFA}. Returns {by: mph, why} or null */
   tick(x) {
     const { t } = x, C = { ...COACH, ...SENS[this.sens].run }, keep = (l, v, n) => { l.push(v); while (l.length > n) l.shift(); }, clean = x.alpha != null && x.artifacts <= MAX_ARTIFACTS;
-    keep(this.a, clean ? [x.alpha, x.artifacts] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
+    keep(this.a, clean ? [x.alpha, x.artifacts, sureDfa(x)] : null, C.avg); keep(this.hr, x.hr, 60); if (x.mph != null) keep(this.sp, x.mph, 10);
     if (this.sp.length === 10) { const v = mean(this.sp); this.base ??= v; if (Math.abs(v - this.base) >= .25) { this.base = v; this.changed = t; } }
     const tell = (by, why, text) => { this.at = t; this.text = text; return { by, why }; }, ten = this.hr.slice(-10).filter(v => v != null), hr = ten.length ? mean(ten) : null;
     this.over = hr != null && x.hr != null && hr > x.limit ? this.over + 1 : 0;
@@ -704,6 +735,7 @@ class Coach {
     if (dfa <= x.target + C.band) { this.text = 'On target. Hold this speed.'; return null; }
     if (t < C.first) { this.text = `Above your goal. Speeding up can wait ${left(C.first - t)}.`; return null; }
     if (mean(good.map(v => v[1])) > UP_ARTIFACTS) { this.text = 'Above your goal, but too many bad beats to speed up.'; return null; }
+    if (mean(good.map(v => v[2])) <= x.target + C.band) { this.text = 'DFA is lifted by a short change in heart rate. Hold this speed.'; return null; }
     const minute = this.hr.filter(v => v != null); if (minute.length < 50 || mean(minute) > x.limit - 5) { this.text = 'Above your goal, but heart rate is close to your limit.'; return null; }
     if (x.stale || x.hr > x.limit - 5) { this.text = x.stale ? 'Above your goal, but heart rate is not fresh.' : 'Above your goal, but heart rate is close to your limit.'; return null; }   // averages hide what happens this second
     if (hr - mean(minute.slice(0, 20)) > 3) { this.text = 'Above your goal, but heart rate is still rising.'; return null; }
@@ -1132,7 +1164,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.3`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.4`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1273,7 +1305,7 @@ function second() {
   } else R.c.tick({ t: R.rode, dfa: R.dfa, hr, cadence: run ? null : cad, power: run ? null : pw, ok: false });
   R.warn = g.warn || (R.flat ? 'The bike was too heavy. Flat-road mode for a few seconds.' : R.heavy >= 5 ? `Bike is at ${R.push.got} W, not ${R.push.want} W. Shift easier or slow your cadence, or tap Pause.` : R.pushing >= 5 ? `Bike gives ${R.excess.got} W in flat-road mode, ${R.excess.want} W allowed. Shift easier or tap Pause.` : ''); R.busy = g.busy || '';
   if (R.back) checkBack();
-  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
+  if (run) { const top = R.upLimit = runTop(); takeBack(); if (R.tellAt && R.el >= R.tellAt) { R.tellAt = 0; if (s.dur - R.t > 5) tellStep(); } if (R.cueWait && s.dur - R.t > 15 && upHolds()) tellStep(); const a = R.coach.tick({ t: R.el, stale, alpha: R.dfa?.alpha, without: R.dfa?.without, artifacts: R.dfa?.artifacts, med: R.c.med, hr, mph: fresh(pod.mph, pod.rAt), target: R.c.target, floor: R.c.floor, limit: top, plan: s.dfa ? null : `Following the plan${s.aim ? `: ${s.aim}` : ''}.` }); R.told = a?.by; if (a) tellRunner(a); }
   if (!run && (s.dfa || watch) && R.c.med != null && R.c.med < R.c.floor && R.el >= 300 && R.el - R.lowAt >= 180) { R.lowAt = R.el; SOUND.alarm(); }
   if (watch) { if (hr == null) R.quiet = (R.quiet || 0) + 1; else R.quiet = 0; if (R.quiet === 5) SOUND.alarm(); }
   if (!watch) {
@@ -1283,7 +1315,7 @@ function second() {
   }
   const k = R.dfa?.kinds;
   R.data.push([R.el, w, pw, cad, hr, R.dfa ? +R.dfa.alpha.toFixed(3) : null, R.dfa ? +(R.dfa.artifacts * 100).toFixed(1) : null, s.dfa || watch ? 1 : 0,
-    R.c.med == null ? null : +R.c.med.toFixed(3), sentW, watch ? null : conf.watts, R.i + 1, k ? `missed ${k.missed} extra ${k.extra} moved ${k.moved} lost ${R.dfa.lost}` : null, Date.now(), s.dfa || watch ? R.c.text : R.busy, live.sec.join(' '), watch ? null : written, 0, ...heatCols(), ...(run ? [round2(fresh(pod.mph, pod.rAt)), round2(podCadence()), R.told || null] : [null, null, null]), watch && !run ? null : opt.sens + 1, takeHeard()]);
+    R.c.med == null ? null : +R.c.med.toFixed(3), sentW, watch ? null : conf.watts, R.i + 1, k ? `missed ${k.missed} extra ${k.extra} moved ${k.moved} lost ${R.dfa.lost}` : null, Date.now(), s.dfa || watch ? R.c.text : R.busy, live.sec.join(' '), watch ? null : written, 0, ...heatCols(), ...(run ? [round2(fresh(pod.mph, pod.rAt)), round2(podCadence()), R.told || null] : [null, null, null]), watch && !run ? null : opt.sens + 1, takeHeard(), R.dfa ? +R.dfa.without.toFixed(3) : null]);
   R.since++; R.rode++; advance();
 }
 /* The bike was told to let go. Writes down what it gives after it confirmed that, and asks the rider in the bike check */
@@ -1375,7 +1407,7 @@ function draw() {
   // Before the first reading: how much of the unbroken two minutes of heartbeats is there
   const beat = live.rr[live.rr.length - 1], wait = R.riding && !R.dfa, got = wait && beat && Date.now() / 1000 - beat[0] < 6 ? collected(live.rr) : 0;
   $('ring').style.display = wait ? '' : 'none'; $('a1').hidden = wait; if (wait) { $('ringText').textContent = left((WINDOW_MS - got) / 1000); $('ringArc').setAttribute('stroke-dasharray', `${got ? Math.max(1, got / WINDOW_MS * 100) : 0} 100`); $('ringArc').style.visibility = got ? '' : 'hidden'; }
-  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : `until ${R.read ? 'DFA is back' : 'the first DFA reading'}`;
+  $('rawLab').textContent = !wait ? (bad ? `Too many bad beats (${(R.dfa.artifacts * 100).toFixed(1)}%)` : R.dfa && lifted(R.dfa) ? 'Lifted by a short change in heart rate' : 'Raw 2-minute measurement') : hr == null || !got ? 'Waiting for heart rate' : `until ${R.read ? 'DFA is back' : 'the first DFA reading'}`;
   const spot = v => `${Math.min(100, Math.max(0, (v - c.target + .5) / GAUGE * 100))}%`, seen = R.data.slice(R.mark).filter(d => d[5] != null && d[6] <= 3);
   const room = R.s.run ? SENS[opt.sens].run.band : watch ? BAND : SENS[opt.sens].band;
   $('gBand').style.left = spot(c.target - room); $('gBand').style.width = `${room * 200 / GAUGE}%`; $('gFloor').style.left = spot(c.floor);
@@ -1689,7 +1721,7 @@ $('again').onclick = () => {
     dropRide();   // what is stored is only a part, and must not pass for the ride
   }
   sureGone = false; R = null; demo = null; $('optHome').append($('opts')); $('done').hidden = true; $('setup').hidden = false; $('log').replaceChildren(); say(); showMode(); showKept(); };
-const COLS = 'second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr,pod_speed_mph,pod_cadence_raw,speed_advice_mph,sensitivity,events';
+const COLS = 'second,wanted_w,power_w,cadence,heart_rate,dfa_a1,artifact_pct,dfa_step,dfa_median,asked_w,confirmed_w,step,repairs,unix_ms,status,rr_ms,written_w,stopped,core_c,skin_c,heat_strain,core_quality,core_gets_hr,pod_speed_mph,pod_cadence_raw,speed_advice_mph,sensitivity,events,dfa_without';
 function saveAs(name, content, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
