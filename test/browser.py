@@ -895,7 +895,7 @@ async def endurance_late_drift_up_to_the_ceiling(b):
 @test
 async def run_cap_and_ceiling(b):
     p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(120, strapOnly=True, hr=153); assert not await p.seen('tell') and 'back off in' in await p.text('why'), await p.text('why'); await p.ride(60, strapOnly=True, hr=153); assert 'over your limit of 150' in await p.text('tell'), await p.text('tell'); await p.c.close()
-    p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(40, strapOnly=True, hr=160); assert 'over your ceiling of 156' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0; return p
+    p = await Page().open(b); await start_run(p, pod=False, runCeil=156); await p.ride(60, strapOnly=True, hr=140); await p.ride(12, strapOnly=True, hr=160); assert 'over your ceiling of 156' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0; return p
 @test
 async def run_drift_says_slow_down(b):
     """Stryd's watts stay the same and heart rate climbs"""

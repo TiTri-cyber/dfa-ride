@@ -31,6 +31,8 @@ Tests in `code style` are in `test/browser.py`. The others are the first words o
 | #13 | The Garmin file gave an average speed although part of the speed was unknown, also in short laps | `garmin_note_tells_what_the_distance_lacks`, garmin: |
 | #13 | A sleeping page counted as riding time on the bike | garmin: a sleeping page is no time on the bike |
 | #14 | A short dip in heart rate raised DFA and with it the power or speed advice | `a_short_dip_in_heart_rate_never_asks_for_more`, dip: |
+| #18 | The heart rate ceiling of endurance steps warned only after about 28 seconds in a run or Watch only | ceiling: within ten seconds, `run_cap_and_ceiling` |
+| #18 | Drift over the heart rate cap stayed allowed when the current DFA without its worst stretch fell under the floor | cap: and right now, not only over the last minute |
 
 ## Accepted limits
 
@@ -41,5 +43,6 @@ Known and accepted for now, for observing only. The full list with the reasons i
 - The goal buttons on the main screen do not take back DFA advice given for the old goal.
 - Treadmill advice does not check a planned step's watt range.
 - The app does not say when a foot pod offers no speed and cadence.
+- After a hard step, the heart rate limits of the next easy or endurance step come down from the hard limit over three minutes. This is on purpose (`fadedLimit`).
 - A ride that controls the trainer pauses when another app is opened. This is on purpose.
 - Three browser tests fail now and then because of timing: `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`. Repeat them alone before calling it a defect.

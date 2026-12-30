@@ -365,7 +365,7 @@ class Controller {
   clamp(w) { return Math.round(Math.min(this.max, Math.max(this.min, w))); }
   clear() { this.a = []; this.med = null; }
   /* Is DFA clearly over the floor, also without the stretch that lifts it most? For the last minute and for this reading */
-  over(d) { return !!d && d.without != null && d.artifacts <= MAX_ARTIFACTS && this.med != null && this.med > this.floor && d.alpha > this.floor && median(this.a.map(v => v[3])) > this.floor; }
+  over(d) { return !!d && d.without != null && d.artifacts <= MAX_ARTIFACTS && this.med != null && this.med > this.floor && Math.min(d.alpha, d.without) > this.floor && median(this.a.map(v => v[3])) > this.floor; }
   /* a pause, a lost signal or a new step: nothing measured before it may count any more */
   reset(t) { this.clear(); this.hr = []; this.changedAt = t; this.wait = STEP_WAIT_S; }
   /* from: the watts really in force, which the guard may have lowered. Down may go under the lowest DFA power, and never raises */
@@ -786,19 +786,19 @@ class Drift {
   }
 }
 /* The heart rate cap and the ceiling over it. The cap acts after two and a half minutes over it, so a short spike does nothing; the time runs back three
-   times as fast. The ceiling acts at once. In the last third of a session heart rate may drift over the cap, up to the ceiling, as long as DFA
+   times as fast. The ceiling acts as soon as the average of ten seconds is over it, from five readings on, like the guard. In the last third of a session heart rate may drift over the cap, up to the ceiling, as long as DFA
    is clearly over its floor (see Controller.over). ok: that is so right now */
-const CAP = { wait: 150, high: 20 };
+const CAP = { wait: 150 };
 class HeartCap {
   constructor() { this.reset(); }
-  reset() { this.n = this.up = 0; this.hr = []; this.act = this.high = this.ok = false; this.text = ''; this.limit = null; }
+  reset() { this.n = 0; this.hr = []; this.act = this.high = this.ok = false; this.text = ''; this.limit = null; }
   /* x: {hr (null when lost), cap, ceiling, late: the last third, dfa: is DFA clearly over the floor}. limit: what holds right now. Returns this */
   tick(x) {
     const top = Math.max(x.cap, x.ceiling ?? 0); this.text = '';
-    if (x.hr == null) { this.hr = []; this.up = 0; this.act = this.high = this.ok = false; this.limit = x.cap; return this; }
+    if (x.hr == null) { this.hr = []; this.act = this.high = this.ok = false; this.limit = x.cap; return this; }
     this.hr.push(x.hr); if (this.hr.length > 10) this.hr.shift(); const m = mean(this.hr);
-    this.n = m > x.cap ? Math.min(CAP.wait + 60, this.n + 1) : Math.max(0, this.n - 3); this.up = m > top ? this.up + 1 : 0;
-    this.high = this.up >= CAP.high; this.ok = !!x.late && !!x.dfa && m <= top; this.act = this.high || (this.n >= CAP.wait && !this.ok); this.limit = this.act && !this.high ? x.cap : top;
+    this.n = m > x.cap ? Math.min(CAP.wait + 60, this.n + 1) : Math.max(0, this.n - 3);
+    this.high = this.hr.length >= 5 && m > top; this.ok = !!x.late && !!x.dfa && m <= top; this.act = this.high || (this.n >= CAP.wait && !this.ok); this.limit = this.act && !this.high ? x.cap : top;
     if (this.act) this.text = this.high ? `Heart rate ${Math.round(m)} is over your ceiling of ${top}.` : `Heart rate ${Math.round(m)} stayed over your limit of ${x.cap}.`;
     else if (m > x.cap) this.text = this.ok ? `Heart rate is over ${x.cap}. That is fine this late, up to ${top}, while DFA holds.` : `Heart rate is over ${x.cap}. Time to back off in ${left(CAP.wait - this.n)} if it stays there.`;
     return this;
@@ -1404,7 +1404,7 @@ function second() {
       R.flat = 15; R.flatAt = R.rode; R.heavy = 0; note('Bike too heavy: trying flat-road mode for 15 seconds'); SOUND.alarm();
     }
   }
-  const stale = Date.now() - live.hAt > 2500, cap = run ? runTop() : limitNow(), end = endurance(s);
+  const stale = Date.now() - live.hAt > 2500, cap = run ? runTop() : limitNow(), end = endurance(s);   // after a hard step the cap comes down over three minutes, like everywhere: heart rate needs that time to fall
   if (!watch && s.guide) R.c.read({ t: R.rode, dfa: R.dfa, hr });
   if (end) R.heart.tick({ hr, cap, ceiling: run ? R.s.runCeil : R.s.hrceil, late: late(), dfa: R.c.over(R.dfa) }); else R.heart.reset();
   const drift = driftOf([R.el, null, pw, null, hr, ...Array(8), Date.now(), ...Array(15), end ? 1 : 0]);

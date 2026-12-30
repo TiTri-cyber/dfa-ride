@@ -132,7 +132,7 @@ python3 test/browser.py
 - From flat road, watts come back only with fresh heart rate and cadence, and after the bike confirmed flat road.
 - No heart rate for 2 minutes, or no confirmation for 20 seconds, pauses a controlled ride until Resume, riding or stopped, whatever the auto-pause setting.
 - On endurance steps with a power target, DFA and drift only warn. The app lowers the power for them only after the rider's tap, and never raises it because of them. Heart rate still lowers it by itself, by the cap and ceiling below.
-- On endurance steps, heart rate over the ceiling acts at once. Over the cap it acts after two and a half minutes, or in the last third of the session not at all while DFA is clearly over the floor, also without its worst stretch. Without heart rate the cap holds. Power never goes up while heart rate is over the cap. Everywhere else the easy limit acts at once.
+- On endurance steps, heart rate over the ceiling (average of ten seconds) acts at once. After a hard step both limits come down from the hard limit over three minutes, as on every easy step, because heart rate needs that time to fall. Over the cap it acts after two and a half minutes, or in the last third of the session not at all while DFA is clearly over the floor, also without its worst stretch. Without heart rate the cap holds. Power never goes up while heart rate is over the cap. Everywhere else the easy limit acts at once.
 - Sensitivity never affects the DFA floor, the heart rate limits or the signal checks.
 - CORE temperature is shown and recorded only.
 - The app never claims to have saved more than it has.
@@ -162,7 +162,7 @@ python3 test/browser.py
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 16 passes all 255 core checks and all 102 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 16 passes all 257 core checks and all 102 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
 
 **What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
 - Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
