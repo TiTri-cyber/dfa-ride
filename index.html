@@ -6,6 +6,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101418">
 <meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <!--
 DFA Ride: steers a smart trainer so that DFA alpha 1 stays near a target.
 The heartbeat repair and the Bluetooth formats are adapted from Kurbelwerk
@@ -179,7 +181,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 15.4</p>
+<p class="soft">Version 15.5</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -1162,7 +1164,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.4`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 15.5`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');

@@ -3,6 +3,7 @@
 DFA Ride is one web page for Chrome on Android, with no build step and no packages. It uses heart rate variability (DFA alpha 1) to steer a smart trainer over Bluetooth, or to advise a runner on a treadmill. It is experimental, public and not a medical device.
 
 - `index.html`: the whole app. The pure logic is between `/*CORE-START` and `/*CORE-END*/`; screen, Bluetooth and the ride are in the second script.
+- `manifest.webmanifest` and `icons/`: only for installing the page on the home screen. There is no service worker, on purpose.
 - `regression.cjs`: core checks in Node. `test/browser.py`: the real page in Chromium with pretend devices.
 - `HANDOFF.md`: architecture and test commands (sections 2 and 5), rules and merge conditions (6), decisions (7), known gaps and what was never tried on real equipment (8).
 - `docs/REVIEW_HISTORY.md`: defects already found, the tests that guard them, and accepted limits.

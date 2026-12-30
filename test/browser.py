@@ -1,7 +1,8 @@
 """Browser tests for DFA Ride, with a pretend trainer and strap and a clock that is moved by hand.
 Run: python3 test/browser.py [index.html] [only these tests, by part of the name]
 Needs: pip install playwright, and Chromium (python3 -m playwright install chromium, or set CHROME to its path)."""
-import asyncio, csv, glob, io, math, os, sys
+import asyncio, csv, glob, io, json, math, os, sys
+from urllib.parse import urljoin
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); ARGS = sys.argv[1:]
 PAGE = next((a for a in ARGS if a.endswith('.html')), os.path.join(HERE, '..', 'index.html')); ONLY = [a for a in ARGS if not a.endswith('.html')]
@@ -842,6 +843,22 @@ async def a_short_dip_in_heart_rate_never_asks_for_more(b):
     await p.ride(60, strapOnly=True, hr=125, hard=0); assert await p.js('__said.length') == 0, await p.js('__said'); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
     await p.end(); r = [x for x in await p.rows() if x['dfa_a1']]; high = [x for x in r if float(x['dfa_a1']) > 1.1]; assert len(high) > 80 and all(float(x['dfa_without']) < .95 for x in high), (len(high), max(x['dfa_without'] for x in high)); assert await p.js('__cmds.length') == 0; await p.c.close()
     p = await Page().open(b); await p.start(STEADY, target=.8, floor=.5); await p.ride(700, hr=125, hard=0); w = await p.asked(); await dip(p, 130); again = await p.asked(); await p.end(); r = await p.rows(); assert again <= w and any('not clearly above' in x['status'] for x in r), (w, again, [x['status'] for x in r[-130::10]]); return p
+
+@test
+async def can_be_put_on_the_home_screen(b):
+    """Chrome itself reads the manifest and the icons, at the same address path as the live page. Only a real phone can show the installing"""
+    c = await b.new_context(viewport={'width': 390, 'height': 733}); p = Page(); p.c = c; p.p = await c.new_page(); p.errors = []; asked = []; root = os.path.dirname(os.path.abspath(PAGE)); kinds = {'': 'text/html', '.webmanifest': 'application/manifest+json', '.png': 'image/png'}
+    async def file(r):
+        path = r.request.url.split('app.test/dfa-ride/')[1]; asked.append(path); name = os.path.join(root, path)
+        if path and not os.path.isfile(name): return await r.fulfill(status=404, body='')
+        await r.fulfill(body=HTML if not path else open(name, 'rb').read(), content_type=kinds[os.path.splitext(path)[1]])
+    await c.route('https://app.test/dfa-ride/**', file); await p.p.goto('https://app.test/dfa-ride/'); cdp = await c.new_cdp_session(p.p)
+    got = await cdp.send('Page.getAppManifest'); assert not got['errors'] and got.get('data'), got; m = json.loads(got['data']); home = 'https://app.test/dfa-ride/'
+    assert m['name'] == 'DFA Ride' and m['display'] == 'standalone' and m['launch_handler']['client_mode'] == 'focus-existing' and urljoin(got['url'], m['start_url']) == urljoin(got['url'], m['scope']) == urljoin(home, m['id']) == home, m
+    wrong = [e['errorId'] for e in (await cdp.send('Page.getInstallabilityErrors'))['installabilityErrors'] if e['errorId'] not in ('in-incognito', 'not-from-secure-origin')]; assert not wrong, wrong   # both come from the test itself: a private window and answers without a certificate
+    for i in m['icons']:
+        size = await p.js("async u => { const i = new Image(); i.src = u; await i.decode(); return i.naturalWidth + 'x' + i.naturalHeight; }", urljoin(got['url'], i['src'])); assert size == i['sizes'], (i, size)
+    assert {(i['sizes'], i['purpose']) for i in m['icons']} == {(s, k) for s in ('192x192', '512x512') for k in ('any', 'maskable')}; return p
 
 async def main():
     global bad

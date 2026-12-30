@@ -1,6 +1,8 @@
 # dfa-ride
 Cycling training governed by DFA alpha 1. One static page, `index.html`, for Chrome on Android with a Bluetooth heart rate strap.
 
+To get it as an app with its own icon: open https://titri-cyber.github.io/dfa-ride/ in Chrome on Android, tap the three dots, then "Add to home screen" and "Install". Chrome still runs it, and it needs internet to open.
+
 Experimental. Not a medical device. Control of a trainer has only been tested with a pretend one.
 
 ## Tests
