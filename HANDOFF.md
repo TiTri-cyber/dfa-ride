@@ -1,6 +1,6 @@
 # Handoff: DFA Ride
 
-Written 2026-12-29, brought up to date the same evening after Version 15 went live. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
+Written 2026-12-29, brought up to date on 2026-12-30 (UTC) after Version 15.3 went live. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
 
 Pull requests and commits move on. Check GitHub before you rely on the state below.
 
@@ -11,7 +11,8 @@ A single web page for Chrome on Android that uses heart rate variability (DFA al
 - **Bike:** reads a heart rate strap and a smart trainer over Bluetooth. Three modes: *Watch only* (sends nothing), *Only lower the power*, *Raise and lower the power*.
 - **Treadmill:** says when to speed up or slow down, by screen, sound and voice. It controls nothing. A Stryd foot pod is optional.
 - Workouts can be loaded from Intervals.icu. CORE body temperature can be shown and recorded.
-- Each ride or run is kept on the phone and can be saved as a CSV.
+- Each ride or run is kept on the phone and can be saved as a CSV, or as a FIT file for Garmin Connect.
+- During a run or a Watch only ride, the app is meant to keep working while another app is open. A ride that controls the trainer pauses instead.
 
 ## 2. How it is organized
 
@@ -28,7 +29,8 @@ In `index.html`:
   - `recentBeats`, `repair`, `dfaAlpha1`: DFA from the last two minutes of heartbeats
   - `Controller` decides the watts of a DFA step. `Guard` protects the rider. `drive()` joins them. `deliver()` does the soft start and flat road
   - `Coach`: treadmill advice. `SENS`: sensitivity levels. `checkSteps`, `checkResult`, `rideReport`: bike check and report. `heartLimits`: suggested heart rate limits
-- **The second script** holds the screen, Bluetooth and the ride. `second()` runs once a second. `ask()` is the only place that writes to the trainer, and `mayWrite()` is its gate.
+  - `unbroken`: decides whether heartbeats that arrived late, in one bunch, still count. `fitFile`: the file for Garmin
+- **The second script** holds the screen, Bluetooth and the ride. `second()` runs once a second. `ask()` is the only place that writes to the trainer, and `mayWrite()` is its gate. `stayAwake()` plays a hum too quiet to hear, so Chrome does not put the page to sleep. `catchUp()` moves the clock of a run on after a sleep.
 - One second of a ride is one CSV line. The column order is in `COLS`. The `events` column records every trainer command with its answer, lost connections, pauses and taps.
 
 **Stryd:** power comes from the Cycling Power service (0x1818, 0x2A63), speed and cadence from Running Speed and Cadence (0x1814, 0x2A53). Stride length and distance may be in the same message but are not read. The pod usually shows up as "StrydX". It allows one Bluetooth connection at a time, so close the Stryd app and connect a watch by ANT+.
@@ -37,23 +39,28 @@ In `index.html`:
 
 | | Version | Commit |
 |---|---|---|
-| **Live** (`main`) | 15 | 947e225f1ba78c322f9a196d68aacd905e46428d |
+| **Live** (`main`) | 15.3 | 03e034279b9b9b6e2dc1225afd300fc1781802a6 |
 
-- **Version 15** (#7, reviewed at b3d6def) and **Version 14.1** (#9, reviewed at f6dc187) were cleared by the ChatGPT reviewer as software. That does not cover real equipment.
-- **Versions 12, 13 and 14** were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards, and 14.1 fixes everything that was found.
-- **Version 14.1:** the bike check needs its own readings after every confirmation, a faster planned step in a run waits while heart rate is at its limit, and suggested heart rate limits fit the setup fields.
-- **Version 15:** two large buttons, *Bike mode* and *Treadmill mode*, at the top. Treadmill mode hides options that do nothing in a run and never talks about a ride or a bike.
+The ChatGPT reviewer cleared Versions 14.1 to 15.3 as software. **That does not cover real equipment** (section 8).
+
+| Version | Pull request | Cleared at | What it brought |
+|---|---|---|---|
+| 14.1 | #9 | f6dc187 | Fixes for everything the late reviews of 12 to 14 found, in the bike check, the treadmill announcements and the suggested heart rate limits |
+| 15 | #7 | b3d6def | *Bike mode* and *Treadmill mode* as two large buttons. A run shows only what applies to running |
+| 15.1 | #11 | e143b8c | Run screen: planned watts and heart rate on a bigger graph, fewer tiles, settings during a run |
+| 15.2 | #12 | 038cef6 | Using other apps during a run or Watch only: the page stays awake, the clock of a run catches up after a sleep, and DFA comes back without counting lost beats |
+| 15.3 | #13 | 26c870b | "Save for Garmin (FIT)" for a ride or run |
+
+Versions 12, 13 and 14 were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards.
 
 ## 4. Open pull requests and branches
 
 | Item | Waiting on |
 |---|---|
-| **#11**, branch `claude/project-thread-4uvwxs`, Version 15.1: planned watts on a bigger graph, settings during a run | The ChatGPT reviewer's clearance of its newest commit |
-| **#12**, branch `claude/project-thread-1b9mee`: DFA after another app was open | The same, and it goes after #11 |
-| **#8**, branch `handoff`, this file | The rider's review |
+| **#8**, branch `handoff`, this file | The reviewer's clearance and the rider's OK. Bring this section and section 9 up to date right before merging it |
 | **Issue #1** | Stays open: it is where the reviewer and the developer talk |
 
-Merged branches hold nothing unfinished. Keep `v15` until #11 points at `main`.
+No app change is waiting. All other branches are merged and hold nothing unfinished.
 
 **Two reviewers:** Codex starts when a pull request is opened or marked ready, or by commenting `@codex review`. The ChatGPT reviewer posts from the rider's account, starting with "Reviewer". Only the ChatGPT reviewer's clearance of the exact commit counts for a merge: the rider decided that a clean Codex review alone is not enough.
 
@@ -127,9 +134,18 @@ python3 test/browser.py
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 15 passes all 168 core checks and all 71 browser tests with both pretend riders. No test is known to fail. Two browser tests, `ridden_and_to_go` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 15.3 passes all 213 core checks and all 90 browser tests with both pretend riders. No test is known to fail. Two browser tests, `ridden_and_to_go` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+
+**What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
+- Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
+- The app's DFA calculation, run on the heartbeats the watch recorded, gives the app's own values. The watch's own DFA field uses another method and can read somewhat lower.
+- The app gave "slow down" advice. "Speed up" advice did not come up.
+- The page was put to sleep after about a minute behind another app, and the run clock lost that time. Version 15.2 is the answer to that, not yet tried in a real run.
 
 **Known gaps**
+- **A sudden dip in heart rate and its return can hold DFA falsely high for up to two minutes.** A DFA that reads too high can lead to advice to go faster, or to more watts in a ride that controls the trainer. Found in the first real run, not fixed.
+- The goal buttons on the main screen do not take back DFA advice given for the old goal. Changing the goal in the settings does.
+- Steps without any target stay blank on the graph of a run. A ramp is shown as its whole range.
 - If the foot pod does not offer speed and cadence, the app does not say so. It shows the pod as connected as long as power is offered.
 - Treadmill advice follows DFA and heart rate. It does not check a planned step's watt range, so it can say "speed up" above that range.
 - The example in CORE's documentation does not match its own bytes, so the readings need comparing with CORE's own app.
@@ -137,24 +153,28 @@ python3 test/browser.py
 **Never tested on real hardware**
 - **Controlling a real trainer, in any version.** Only Watch only has been ridden, once, with an early version.
 - The bike check, flat road, stop, Pause, and lost or refused commands on a real bike.
-- Treadmill mode in Version 15, and spoken advice on the phone. A first real run was done on Version 14.1 and is still being compared with the watch, so nothing is concluded from it here yet.
-- CORE readings, and all sensors connected together for a whole session.
-- DFA readings near the usual goal or floor, and DFA while running.
+- Versions 15 to 15.3 in a real run or ride, "Speed up" advice in a real run, and spoken advice on the phone.
+- **Using other apps:** whether the strap's heartbeats keep arriving while the app is in the background, and whether music goes on beside the hum. A separate test page with the same hum did stay awake on the rider's phone, without Bluetooth.
+- **The file for Garmin:** saving it on a phone, the start time Garmin Connect shows for it, importing a bike ride, and what Garmin shows when part of the distance is unknown. Garmin Connect has accepted one treadmill file, made on a computer. **Until these are checked, the rider also records on the watch and saves the CSV.** The app must not be the only recorder yet.
+- CORE readings against CORE's own app, and all sensors connected together for a whole session.
+- DFA readings near the usual goal or floor.
 
 ## 9. What to do next, in order
 
-1. **Finish comparing the first real run with the watch file.** Ride and run files come in chat, never into the repository. Compare DFA and power, read `events`, count bad heartbeats, and judge whether the speed advice made sense.
-2. **Get #11, then #12, cleared and merged** at a safe time. Until step 4 is done, advise Watch only on the bike.
-3. **Go through a real ride in Watch only** in the same way.
+1. **First run on Version 15.3, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
+2. **Save the file for Garmin on the phone** from that run, and later from a ride. Check the start time, the distance and the import.
+3. **Look into the DFA that stays falsely high after a heart rate dip.** Before any trainer control. Check the research before changing the calculation. Until step 4 is done, advise Watch only on the bike, and go through a real Watch only ride the same way as the run.
 4. **Supervised bike tests at very easy power,** apart from a workout: take and release control, Pause, stop, lost Bluetooth, late or refused commands, closing the app, lowest watts.
 5. **Replay real rides through `Controller`** at each sensitivity level and count needless changes.
-6. **Hardware checks:** CORE against its own app, Stryd speed and cadence over Bluetooth, everything connected together.
-7. **Later: body temperature (CORE) together with DFA.** Asked for by the rider on 2026-12-29. Not started, and nothing of it is in Version 15.
+6. **Hardware checks:** CORE against its own app, and everything connected together for a whole session.
+7. **Later: body temperature (CORE) together with DFA.** Asked for by the rider on 2026-12-29. Not started, and nothing of it is in the app.
    - **What the rider wants:** DFA and body temperature kept in range at the same time, with two uses:
      - **Stay cool:** keep body temperature below a limit, so the rider does not get too hot.
      - **Heat training:** keep body temperature up, but below an extreme high limit.
    - **Before any of it is built:** DFA control has worked on the real trainer, CORE has been compared with its own app (step 6), and the reviewer's objection to using heat for control has been discussed with the rider and the reviewer. Until then CORE is shown and recorded only (section 6).
-   - **Proposed design, not agreed yet by the rider or the reviewer:**
+   - **The reviewer's recommendation:** show and record only, until the sensor and the trainer are validated. Then a cautious ceiling, reviewed separately, that can only hold or lower the effort. A low temperature must never by itself allow more power. No heat training control until its goals and its own safety limits are agreed.
+   - **Not decided:** the rider's "Heat training" use goes further than what the reviewer recommends. The rider has not chosen between them.
+   - **The developer's proposal, not agreed by the rider or the reviewer:**
      - Build "Stay cool" first, because it only ever lowers power: near the limit the app holds the power, then lowers it.
      - Heat training has a target range and a separate extreme limit. Below the range, power may rise slowly, but only while DFA, heart rate and the power limit all allow it. Above the range it eases off. At the extreme limit it goes to easy power and warns.
      - The strictest limit always wins. A lost or poor CORE signal never raises power.
