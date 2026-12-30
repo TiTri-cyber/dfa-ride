@@ -486,11 +486,11 @@ async def run_uses_stryd_and_never_commands(b):
     """Also with a trainer connected by mistake that sends its own power"""
     p = await Page().open(b); await start_run(p, trainer=True)
     for _ in range(5): await p.js('__pod(213, 5.4, 84)'); await p.ride(1, power=99)
-    await run(p, 60); assert await p.text('nT') == '5.4' and await p.text('nP') == '213' and await p.text('nC') == '168', (await p.text('nT'), await p.text('nP'), await p.text('nC')); await run(p, 160); assert await p.text('a1') != '--', 'no DFA'
+    await run(p, 60); assert not any([await p.seen(i) for i in ('tS', 'tC', 'tH', 'tP')]) and await p.seen('nL') and await p.seen('nE') and 'Stryd watts' in await p.p.text_content('#chart') and 'Heart rate' in await p.p.text_content('#chart') and 'mph' not in await p.p.inner_text('.nums') and 'peed' not in await p.p.text_content('#chart'), 'speed or cadence is on the run screen'; await run(p, 160); assert await p.text('a1') != '--', 'no DFA'
     await p.p.click('#pause'); await p.wait(); n = await p.text('nE'); await run(p, 5); assert await paused(p) and n == await p.text('nE'); await p.p.click('#pause'); await p.wait(); await run(p, 5); assert not await paused(p)
     assert await p.js('__cmds.length') == 0, 'the trainer got commands during a run'; await p.end(); assert '5.4 mph on average' in await p.text('sum') and 'Run finished' in await p.text('doneTitle')
     r = await p.rows(); x = r[50]; assert x['power_w'] == '213' and x['cadence'] == '168' and x['pod_cadence_raw'] == '84' and abs(float(x['pod_speed_mph']) - 5.4) < .02 and x['written_w'] == '', x; assert r[3]['power_w'] == '213', 'took the power of the trainer'
-    await p.p.click('#again'); await p.mode('full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.ride(20); assert 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
+    await p.p.click('#again'); await p.mode('full'); assert await p.seen('start') and not await p.seen('sBtn') and await p.text('go') == 'Start ride'; await p.start(STEADY); await p.ride(20); assert await p.seen('tS') and await p.seen('tC') and 'Cadence' in await p.p.inner_text('#tC') and 'Your W' in await p.p.inner_text('#tP') and 'Target W' in await p.text('tLab') and await p.seen('skip') and await p.asked() != 'flat', 'the bike screen is not back after a run'; return p
 @test
 async def run_without_stryd_says_speed_up(b):
     p = await Page().open(b); await start_run(p, pod=False, at1=200); await run(p, 590, w=0); assert not await p.seen('tell') and await p.js('__said.length') == 0, 'advice in the first ten minutes'
@@ -524,7 +524,7 @@ async def run_goes_on_and_survives_closing(b):
 @test
 async def stryd_lost_never_stops_the_run(b):
     p = await Page().open(b); await start_run(p); await run(p, 30); await p.js("(() => { __dev.s.gatt.connect = async () => { throw Error('away'); }; __dev.s.gatt.disconnect(); })()"); n = secs(await p.text('nE')); await run(p, 15, w=0)
-    assert 'Stryd lost' in await p.text('warn') and await p.text('nP') == '--' and not await paused(p) and secs(await p.text('nE')) >= n + 14; await p.end(); assert (await p.rows())[-1]['power_w'] == ''; return p
+    assert 'Stryd lost' in await p.text('warn') and not await paused(p) and secs(await p.text('nE')) >= n + 14; await p.end(); assert (await p.rows())[-1]['power_w'] == ''; return p
 PACE = lambda secs, a, b, **k: {'duration': secs, '_pace': {'start': a, 'end': b}, **k}
 RUN = [PACE(120, 0, 2.4, warmup=True), {'reps': 2, 'steps': [PACE(60, 3.3, 3.5, text='Threshold'), PACE(40, 2.2, 2.5, intensity='recovery')]}, PACE(3000, 2.5, 2.9)]
 async def pick_run(p, steps=RUN):
@@ -533,12 +533,69 @@ async def pick_run(p, steps=RUN):
 async def run_workout_from_intervals(b):
     p = await Page().open(b); await pick_run(p); t = await p.text('rides'); assert 'Intervals' in t and 'Bike day' not in t and 'up to 7.8 mph' in t and '50 min can follow DFA' in t, t; await p.p.click('#rides button'); assert '5.6–6.5 mph' in await p.text('pSteps') and not await p.seen('runMin'), await p.text('pSteps'); await p.shot('run-plan')
     await start_run(p, runMin=None); await run(p, 3); t = (await p.text('tell')).replace('\n', ' '); assert '5.4 mph for 2:00' in t and 'Warm-up, step 1 of 6' in t, t; await p.wait(1500); assert 'Set the belt to 5.4' in (await p.js('__said'))[0], await p.js('__said')
-    assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and not await p.seen('editBtn')
+    assert 'Next' in await p.text('nextUp') and '7.6 mph' in await p.text('nextUp'), await p.text('nextUp'); assert '1 of 6' in await p.text('stepName') and await p.seen('skip') and not await p.seen('mErg') and await p.seen('editBtn')
     await run(p, 122); t = (await p.text('tell')).replace('\n', ' '); assert '7.6 mph for 1:00' in t and 'Threshold' in t, t; await p.shot('tell-step'); assert 'Following the plan: 7.4–7.8 mph' in await p.text('why'), await p.text('why')
-    await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'Then DFA' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
+    assert 'Planned speed' in await p.p.text_content('#chart') and await p.js("[...document.querySelectorAll('#chart path[fill=\"#2c5fa8\"]')].map(x => x.getAttribute('opacity')).sort().join()") == '0.72,1', 'planned speeds are not on the graph, before and after now'; await run(p, 205); assert '6 of 6' in await p.text('stepName') and 'Then DFA' in await p.text('tell'), await p.text('tell'); await run(p, 60); await p.shot('run-steps')
     for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
         await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.js('scrollTo(0, 0)'); m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: r('#chart').bottom, above: r('#above').bottom, dock: r('#dock').top }; })()"); assert m['over'] == 0 and max(m['chart'], m['above']) <= m['dock'] + 1, (name, m)
     assert await p.js('__cmds.length') == 0; await reopen(p); assert await p.text('resumeBtn') == 'Continue the last run'; await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert '6 of 6' in await p.text('stepName'); return p
+@test
+async def run_in_watts_or_heart_rate_is_on_the_graph(b):
+    """Steps without a speed were left blank. The band has to sit where the line of the same number is drawn"""
+    W = lambda secs, a, z, **k: {'duration': secs, '_power': {'start': a, 'end': z}, **k}; H = lambda secs, a, z, **k: {'duration': secs, '_hr': {'start': a, 'end': z}, **k}
+    bands = lambda which='': f"[...document.querySelectorAll('#chart .goal{which}')].map(g => [...g.children].map(r => ['x', 'y', 'width', 'height'].map(k => +r.getAttribute(k))))"; TODO, DONE = ':not(.done)', '.done'
+    for name, steps, pod in (('watts', [W(120, 150, 210, warmup=True), W(1200, 230, 260), W(300, 150, 210, cooldown=True)], True), ('watts-no-pod', [W(120, 150, 210, warmup=True), W(1200, 230, 260), W(300, 150, 210, cooldown=True)], False), ('heart', [H(120, 110, 125, warmup=True), H(1200, 130, 140), H(300, 110, 125, cooldown=True)], True)):
+        p = await Page().open(b); await pick_run(p, steps); await p.p.click('#rides button'); await start_run(p, pod=pod, runMin=None); await run(p, 5, w=200 if pod else 0); g = await p.js(bands(TODO))
+        assert len(g) == 3, (name, 'steps to come on the graph', g); assert g[1][0][1] < g[0][0][1] and abs(g[2][0][1] - g[0][0][1]) < .2, (name, 'the harder step is not higher', g); assert g[1][0][2] > 3 * g[2][0][2] > 0, (name, 'width is not the length', g)
+        await run(p, 300, w=240 if pod else 0); g = await p.js(bands(TODO)); done = await p.js(bands(DONE)); assert len(done) == 2 and len(g) == 2, (name, 'what was planned is gone from the part that was run', g); await p.shot('run-' + name)
+        if name == 'watts':   # 240 W is inside 230 to 260 W, so the line has to be inside the band
+            y = await p.js("(() => { const l = [...document.querySelectorAll('#chart path')].find(q => q.getAttribute('stroke') === '#ffd27a'); return +l.getAttribute('d').split(' ').pop(); })()"); t = done[1][0]; assert t[1] <= y <= t[1] + t[3], (y, t)
+            for size, w, h in (('landscape', 845, 390), ('small', 360, 640), ('tall', 412, 830)):
+                await p.js("addEventListener('resize', () => { window.__resized = innerHeight; })"); await p.p.set_viewport_size({'width': w, 'height': h}); await p.p.wait_for_function('h => window.__resized === h', arg=h, polling=50); await p.shot('run-watts-' + size); m = await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, high: r('#chart').height, end: r('#chart').bottom, dock: r('#dock').top }; })()")
+                assert m['over'] == 0 and (size == 'small' or m['end'] <= m['dock'] + 1) and (size != 'tall' or m['high'] >= 370), (size, m)
+        assert await p.js('__cmds.length') == 0; await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); assert len(await p.js(bands())) >= 3, (name, 'gone after continuing the run')
+        if name != 'heart': await p.c.close()
+    return p
+@test
+async def run_says_when_heart_rate_is_gone(b):
+    """There is no heart rate tile in a run, so a strap that is connected but reads nothing has to be told, also in a step that follows the plan"""
+    p = await Page().open(b); await pick_run(p); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 20); assert 'heart rate' not in (await p.text('warn')).lower(), await p.text('warn')
+    await p.js('window.__nohr = true'); await run(p, 14); assert 'No heart rate. Check the strap.' in await p.text('warn') and await p.seen('warn'), await p.text('warn'); await p.shot('run-no-hr'); await p.js('window.__nohr = false'); await run(p, 4); assert 'heart rate' not in (await p.text('warn')).lower(), 'stays up'
+    await p.c.close(); p = await Page().open(b); await start_run(p, runHr=105); n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 105' in await p.text('tell'); assert await p.js('__cmds.length') == 0; return p
+@test
+async def options_during_a_run(b):
+    """The button is there with and without a workout, offers only what a run has, and what is applied counts"""
+    W = lambda secs, a, z, **k: {'duration': secs, '_power': {'start': a, 'end': z}, **k}
+    async def fill(**f):
+        for k, v in f.items(): await p.p.fill('#' + k, str(v))
+        await p.p.click('#eApply')
+    p = await Page().open(b); await pick_run(p, [W(120, 150, 210, warmup=True), W(1200, 230, 260), W(300, 150, 210, cooldown=True)]); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 30)
+    await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert not any(w in t.lower() for w in ('ride', 'power now', 'dfa power', '(w)', 'erg', 'trainer', 'pedal')), t; assert 'Change this run' in t and 'Run options' in t, t
+    assert await p.js("[...document.querySelectorAll('#eFields input')].map(x => x.id + '=' + x.value).join()") == 'e_target=1,e_floor=0.75,e_runHr=150,e_runHard=175'; await p.js("document.querySelector('#edit').scrollIntoView()"); 
+    if SHOTS: await p.p.screenshot(path=f'{SHOTS}/run-options.png')
+    await fill(e_runHr=180); assert 'at least the easy one' in await p.text('eErr'); await fill(e_runHr=150, e_floor=1.2); assert 'under the DFA target' in await p.text('eErr'); await fill(e_floor=.75, eM0=.3); assert 'already run' in await p.text('eErr'), await p.text('eErr')
+    await fill(eM0=1, e_target=.9); assert not await p.seen('edit') and await p.text('goalNow') == '0.90'; await run(p, 40); assert '2 of 3' in await p.text('stepName'), await p.text('stepName'); assert 'Following' not in await p.text('why')
+    await p.p.click('#editBtn'); await p.p.uncheck('#eD1'); await fill(); await run(p, 3); assert 'Following the plan: 230–260 W' in await p.text('why') and 'follows the plan' in await p.text('log'), await p.text('why'); await p.js("document.querySelector('#tell').hidden || document.querySelector('#tell').click()")
+    await p.p.click('#editBtn'); await fill(e_runHr=95); n = await p.until(120, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 95' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0
+    await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#editBtn'); assert [await p.p.input_value('#e_' + k) for k in ('runHr', 'target')] == ['95', '0.9'], 'forgotten after closing the app'; await p.c.close()
+    p = await Page().open(b); await start_run(p); await run(p, 5)
+    for name, w, h in (('landscape', 845, 390), ('portrait', 390, 733)): await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.shot('run-gear-' + name); await p.p.click('#editBtn'); assert await p.seen('edit'), name; await p.p.click('#eCancel'); await p.js('scrollTo(0, 0)')
+    await p.p.click('#editBtn'); await fill(eM0=20); await run(p, 1); assert secs(await p.text('nL')) < 1200, await p.text('nL'); assert await p.js('__cmds.length') == 0; return p
+@test
+async def plan_instead_of_dfa_takes_back_dfa_advice(b):
+    """Review of #11: DFA advice stayed on the screen, and could still be spoken, after the runner chose the plan for this step. A warning about heart rate and a planned step stay"""
+    async def apply(p, **f):
+        await p.js("([f, off]) => { document.querySelector('#editBtn').click(); for (const k in f) document.querySelector('#' + k).value = f[k]; if (off) document.querySelector('#eD0').checked = false; document.querySelector('#eApply').click(); }", [f, not f]); assert not await p.seen('edit'), await p.text('eErr')
+    for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_target': 1.2})):
+        p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True); assert n and what in await p.text('tell') and 'DFA' in await p.text('tell'), (what, await p.text('tell'))
+        if spoken: await p.wait(1500)
+        said = await p.js('__said.length'); await apply(p, **f); assert not await p.seen('tell'), (what, f, 'old advice is still on the screen'); await p.wait(1500); assert await p.js('__said.length') == said, (what, f, 'old advice was spoken after it was taken back'); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False, runHr=105); assert await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); await apply(p); assert await p.seen('tell') and 'over your limit of 105' in await p.text('tell'), 'the heart rate warning went with it'; await p.c.close()
+    p = await Page().open(b); await pick_run(p, [PACE(1200, 2.5, 2.9), PACE(300, 2.2, 2.5)]); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 2); assert await p.seen('tell'); await apply(p); assert await p.seen('tell') and 'step 1 of 2' in await p.text('tell'), 'the planned step went with it'; return p
+@test
+async def options_during_a_ride_still_apply(b):
+    p = await Page().open(b); await p.start(STEADY); await p.ride(20); await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert 'Change this ride' in t and 'Ride options' in t and 'this run' not in t, t; assert await p.js("document.querySelectorAll('#eFields input').length") == 8
+    await p.p.fill('#e_hrcap', '135'); await p.p.fill('#e_max', '150'); await p.p.click('#eApply'); assert not await p.seen('edit') and 'Easy heart rate limit 135' in await p.text('log') and 'Highest DFA power 150' in await p.text('log'), await p.text('log'); return p
 @test
 async def planned_speed_waits_for_heart_rate(b):
     """A faster planned step begins while heart rate is over its limit, gets there right after, or is missing. After a "slow down", the recovery comes as a ceiling, because the runner may be slower already"""
@@ -657,7 +714,7 @@ async def run_dfa_is_there_after_another_app(b):
     p = await Page().open(b); await start_run(p); await run(p, 150); assert await p.seen('a1')
     for secs in (30, 90, 200):
         await other_app(p, secs); assert await p.seen('a1') and await p.text('a1') != '--', f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
-        await run(p, 10)
+        assert 'No heart rate' not in await p.text('warn'), await p.text('warn'); await run(p, 10)
     assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
 @test
 async def run_beats_lost_in_another_app_count_down_honestly(b):
