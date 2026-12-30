@@ -742,6 +742,29 @@ async def run_layout(b):
         if pod: await p.c.close()
     return p
 
+@test
+async def run_line_says_what_the_graph_cannot(b):
+    """No DFA box in a run. Every message that was in it is in the line now, and none contradicts the card"""
+    p = await watt_run(b, target=.8, floor=.5); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
+    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]) and 'Get ready' in await line(), await line(); await p.shot('run-line-start'); await run_at(p, 60, 240); t = await line(); assert 'First DFA reading in 1:' in t, t; calm = await red()
+    await run_at(p, 100, 240); t = await line(); assert 'reading in' not in t and 'Hold this speed' in t, t; await p.p.click('#pause'); await p.wait(); t = await line(); assert t == 'Paused. Tap Resume to go on.', t; await p.shot('run-line-paused'); await p.p.click('#pause'); await run_at(p, 130, 240)
+    await p.js("() => { window.__f = dfaAlpha1; dfaAlpha1 = b => ({ ...__f(b), artifacts: .08 }); }"); await run_at(p, 2, 240); t = await line(); assert 'Too many bad beats (8.0%), so no DFA.' in t, t
+    await p.js("() => { dfaAlpha1 = b => ({ ...__f(b), alpha: .4, without: .4, artifacts: 0 }); }"); await run_at(p, 60, 240); t = await line(); assert t.count('under your floor') == 1 and await red() != calm, t; await p.shot('run-line-floor'); assert await p.js('__cmds.length') == 0; await p.c.close()
+    p = await watt_run(b, 205); assert await told(p, 60, 205); t = await p.text('why'); assert 'Hold' not in t and 'Power under your target.' in t, t
+    for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
+        await p.p.set_viewport_size({'width': w, 'height': h}); await run_at(p, 1, 205); assert await p.seen('tell'), name; await p.shot('run-line-card-' + name)
+        assert await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('#tell'), b = r('.nums'); return a.top >= b.bottom || a.left >= b.right; })()"), (name, 'the card covers the times')
+    await p.p.click('#tell'); await run_at(p, 1, 205); assert 'Hold this speed' in await p.text('why'), await p.text('why'); return p
+@test
+async def run_pace_and_distance(b):
+    """From the foot pod's speed, and the same distance as in the file for Garmin, also after a gap and a pause"""
+    p = await Page().open(b); await start_run(p); await run(p, 100, mph=6); assert await p.text('nPace') in ('9:59', '10:00', '10:01'), await p.text('nPace'); await run(p, 20, mph=8); assert await p.text('nPace') in ('7:29', '7:30', '7:31'), await p.text('nPace')
+    await run(p, 20, w=0); assert await p.text('nPace') == '--' and 'missing' in await p.text('distLab'), (await p.text('nPace'), await p.text('distLab')); await run(p, 40, mph=6); assert 'estimated' in await p.text('distLab'), await p.text('distLab')
+    d = await p.text('nDist'); await p.p.click('#pause'); await p.wait(); assert await p.text('nPace') == '--'; await run(p, 30, mph=6); assert await p.text('nDist') == d, 'distance during a pause'; await p.p.click('#pause'); await p.wait(); await run(p, 20, mph=6); d = float(await p.text('nDist'))
+    await p.end(); _, s = await fit(p, '#fit'); assert 0 <= s[9] / 100 / 1609.344 - d < .015, (s[9], d); await p.c.close()
+    p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('nE'), 'tiles for what no pod measures'; await p.c.close()
+    p = await Page().open(b); await p.start(STEADY); await p.ride(5); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('big') and await p.seen('trio'), 'the bike screen changed'; return p
+
 # ---- CORE body temperature ----
 WARM = [0x37, *(3865).to_bytes(2, 'little'), *(3420).to_bytes(2, 'little'), 0, 0, 0x23, 120, 39]
 async def ride_with_core(p, secs, data=WARM, **o):
@@ -777,15 +800,18 @@ async def core_never_changes_the_power(b):
         out.append(await p.sent())
         if kind != 'lost': await p.c.close()
     assert out[0] == out[1], 'the test itself does not repeat'; assert out[0] == out[2] == out[3], 'the watts differ'; assert len(set(out[0])) > 5; return p
+async def reads(p):
+    """In a run the line at the top says when DFA can't be read"""
+    t = await p.text('why'); return await p.seen('why') and await p.text('a1') != '--' and not any(x in t for x in ('First DFA reading', 'DFA is back in', 'Waiting for heart rate', 'no DFA'))
 async def ring(p): return await p.js("document.querySelector('#ringText').textContent")
 async def other_app(p, secs, lose=(0, 0), then=3, w=213):
     """The rider opens another app for a while: no timers run, the clock and the strap go on"""
     await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.fast_forward(secs * 1000); await p.js('l => __wakeUp(l)', list(lose)); await run(p, then, w=w)
 @test
 async def run_dfa_is_there_after_another_app(b):
-    p = await Page().open(b); await start_run(p); await run(p, 150); assert await p.seen('a1')
+    p = await Page().open(b); await start_run(p); await run(p, 150); assert await reads(p)
     for secs in (30, 90, 200):
-        await other_app(p, secs); assert await p.seen('a1') and await p.text('a1') != '--', f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
+        await other_app(p, secs); assert await reads(p), f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
         assert 'No heart rate' not in await p.text('warn'), await p.text('warn'); await run(p, 10)
     assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
 @test
@@ -795,10 +821,10 @@ async def garmin_file_after_another_app(b):
     assert abs(s[8] / 1000 - n) <= 2 and s[7] == s[8], (n, s[7], s[8]); assert abs(s[9] / 100 - s[8] / 1000 * 5.4 / 2.236936) < 5 and 'asleep for 1:' in t and 'estimate' in t and 'probably longer' not in t, (s[9], t); return p   # a real second may slip in before the pod's first reading: then the page rightly says that one is missing
 @test
 async def run_beats_lost_in_another_app_count_down_honestly(b):
-    p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await p.seen('a1'), left
-    assert await p.text('rawLab') == 'until DFA is back', await p.text('rawLab'); await p.shot('run-after-another-app')
+    p = await Page().open(b); await start_run(p); await run(p, 150); await other_app(p, 60, (20, 30)); left = secs(await ring(p)); assert 110 <= left <= 120 and not await reads(p), left
+    assert 'DFA is back in 1:5' in await p.text('why'), await p.text('why'); await p.shot('run-after-another-app')
     await run(p, 60); left = secs(await ring(p)); assert 48 <= left <= 62, left
-    await run(p, 45); assert not await p.seen('a1'), 'DFA over a gap'; await run(p, 20); assert await p.seen('a1'), await ring(p); return p
+    await run(p, 45); assert not await reads(p), 'DFA over a gap'; await run(p, 20); assert await reads(p), await ring(p); return p
 @test
 async def another_app_still_pauses_a_controlled_ride(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(200); await other_app(p, 60, then=0); assert await paused(p), 'a controlled ride went on'; await p.wait(1000); assert await p.asked() == 'flat'
@@ -816,7 +842,7 @@ async def run_clock_catches_up_after_another_app(b):
 async def run_late_beats_before_the_first_timer_stay_in_the_csv(b):
     """The phone may hand over the heartbeats before the page's timer runs again"""
     p = await Page().open(b); await start_run(p); await run(p, 150)
-    await p.js('n => __sleep(n, { strapOnly: true })', 60); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 59000).toISOString()')); sent = await p.js('__late.reduce((n, h) => n + (h.byteLength - 2) / 2, 0)'); await p.js('__wakeUp()'); await p.wait(3000); assert await p.seen('a1'), await p.text('rawLab')
+    await p.js('n => __sleep(n, { strapOnly: true })', 60); await p.p.clock.set_system_time(await p.js('new Date(Date.now() + 59000).toISOString()')); sent = await p.js('__late.reduce((n, h) => n + (h.byteLength - 2) / 2, 0)'); await p.js('__wakeUp()'); await p.wait(3000); assert await reads(p), await p.text('why')
     await p.end(); r = await p.rows(); i = next(n for n, x in enumerate(r) if x['status'] == 'The page was asleep.'); kept = sum(len(x['rr_ms'].split()) for x in r[i:]); assert kept == sent, f'{kept} of {sent} late beats in the CSV'; return p
 @test
 async def run_no_old_speed_advice_after_another_app(b):
@@ -877,7 +903,7 @@ async def a_short_dip_in_heart_rate_never_asks_for_more(b):
     async def dip(p, secs, **o):
         for i in range(secs): await p.ride(1, hr=125, hard=30 * math.sin(math.pi * (i + .5) / 20) if 0 <= i < 20 else 0, **o)
     p = await Page().open(b); await start_run(p, pod=False, target=.75, floor=.5, runHr=170); await p.ride(560, strapOnly=True, hr=125, hard=0); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
-    await dip(p, 100, strapOnly=True); assert await p.text('rawLab') == 'Lifted by a short change in heart rate' and float(await p.text('a1')) > 1.1, (await p.text('rawLab'), await p.text('a1')); await p.shot('run-lifted')
+    await dip(p, 100, strapOnly=True); assert await p.text('rawLab') == 'Lifted by a short change in heart rate' and float(await p.text('a1')) > 1.1, (await p.text('rawLab'), await p.text('a1')); assert 'lifted by a short change' in await p.text('why') and await p.seen('why'), await p.text('why'); await p.shot('run-lifted')
     await p.ride(60, strapOnly=True, hr=125, hard=0); assert await p.js('__said.length') == 0, await p.js('__said'); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
     await p.end(); r = [x for x in await p.rows() if x['dfa_a1']]; high = [x for x in r if float(x['dfa_a1']) > 1.1]; assert len(high) > 80 and all(float(x['dfa_without']) < .95 for x in high), (len(high), max(x['dfa_without'] for x in high)); assert await p.js('__cmds.length') == 0; await p.c.close()
     p = await Page().open(b); await p.start(STEADY, target=.8, floor=.5); await p.ride(700, hr=125, hard=0); w = await p.asked(); await dip(p, 130); again = await p.asked(); await p.end(); r = await p.rows(); assert again <= w and any('not clearly above' in x['status'] for x in r), (w, again, [x['status'] for x in r[-130::10]]); return p

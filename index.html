@@ -97,6 +97,11 @@ svg{display:block;width:100%;height:182px}
 [hidden]{display:none!important}
 body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextUp,.run:not(.multi) #back,.run:not(.multi) #skip,.run #cool{display:none!important}
 #ride main{position:relative}#tell{position:absolute;z-index:3;top:0;left:0;right:0;min-height:168px;border-radius:0 0 18px 18px;padding:14px 18px;text-align:left;color:#fff;background:#a84f12;display:flex;flex-direction:column;justify-content:center;gap:6px}#tell.up{background:#237a55}#tell.step{background:#2c5fa8}#tell.todo b{font-size:28px;line-height:1.15}#tell[hidden]{display:none}#tell b{font-size:44px;line-height:1.05;font-weight:700;white-space:pre-line}#tell span{font-size:17px;font-weight:400}
+/* A run: one line instead of the DFA box, because DFA is on the graph. Big messages lie on the graph, so times and pace stay in sight */
+#ride:not(.run) #tPace,#ride:not(.run) #tDist,.run #big,.run #gauge,.run #trio{display:none!important}
+#ride.run #field{padding:7px 16px;min-height:34px;font-size:15px;line-height:1.3}.run #state,.run #why{display:inline;font-size:15px;line-height:1.3}.run #state:not(:empty)::after{content:" "}
+.run:not(.multi) #field{padding-right:52px!important}@media not all and (orientation:landscape) and (max-height:560px){#ride.run:not(.multi) #editBtn{top:-3px}}#ride.run #tell{width:auto;left:0;right:0;border-radius:18px}
+@media(orientation:landscape) and (max-height:560px){.run #editBtn{top:3px}#ride.run #field{padding:6px 48px 6px 14px!important}.run .nums b{font-size:29px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -188,7 +193,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div id="erase" role="alertdialog" aria-labelledby="eraseText" hidden><p id="eraseText"></p><button class="main" id="eraseSave">Save CSV</button><div class="row"><button id="eraseGo">Erase and start</button><button id="eraseNo">Go back</button></div></div>
 <p class="soft" id="keepOpen"></p>
 <button class="quiet bikeOnly" id="demo">Try it without a trainer (demo)</button>
-<p class="soft">Version 17</p>
+<p class="soft">Version 18</p>
 </main></section>
 
 <section id="ride" hidden><main>
@@ -200,6 +205,7 @@ body:not(.running) .runOnly,.running .bikeOnly,.run .seg,.run:not(.multi) #nextU
 <div class="nums">
 <div><b id="nL">--</b><span id="stepName">Step</span></div><button id="eTile"><b id="nE">0:00</b><span id="eLab">Ridden ⇄</span></button>
 <div id="tC"><b id="nC">--</b><span>Cadence</span></div><div id="tH"><b id="nH">--</b><span id="hLab">Heart rate</span></div>
+<div id="tPace"><b id="nPace">--</b><span>Pace, min/mile</span></div><div id="tDist"><b id="nDist">--</b><span id="distLab">Miles</span></div>
 <div id="tS"><b id="nT">--</b><span><span id="tLab">Target W</span><em id="zone"></em></span></div><div id="tP"><b id="nP">--</b><span>Your W</span></div>
 </div>
 <div id="heat" style="display:none"><span id="hTemp"></span><span id="hStrain"></span></div>
@@ -925,8 +931,8 @@ function fitWriter() {
   const file = () => { const head = [14, 0x20, ...le(2100, 2), ...le(out.length, 4), 46, 70, 73, 84]; head.push(...le(fitCrc(head), 2)); const all = head.concat(out); return new Uint8Array(all.concat(le(fitCrc(all), 2))); };
   return { add, file };
 }
-function fitFile(rows, run) {
-  rows = rows.filter(d => d[13] > 0); if (!rows.length) return null;
+/* Every second of a ride or run that counts, with its speed. The file for Garmin and the distance on the screen both come from here, so they agree */
+function seconds(rows, run) {
   // Whole seconds, each used once. After a hiccup the app writes several lines at the same moment: the earlier ones go back to their own second
   const T = rows.map(d => Math.floor(d[13] / 1000)); for (let i = T.length - 2; i >= 0; i--) T[i] = Math.min(T[i], T[i + 1] - 1);
   // A hole in the lines is a pause if the app wrote one down. Otherwise the page stood still. A treadmill goes on, so in a run that time counts.
@@ -939,6 +945,17 @@ function fitFile(rows, run) {
     if (hole > 0 && !stops(i) && !(run && hole <= FIT_NAP_S)) cut += hole; else if (hole > 0 && !stops(i)) { slept += hole; for (let k = 1; k <= hole; k++) line.push([t + k, null, null]); }
   });
   let at = -1; line.forEach((p, i) => { if (i && p[0] - line[i - 1][0] > 1) at = -1; if (p[2] == null) return; if (at >= 0) for (let k = at + 1; k < i; k++) { line[k][2] = line[at][2] + (p[2] - line[at][2]) * (k - at) / (i - at); guessed++; } at = i; });
+  return { line, slept, cut, guessed, T };
+}
+/* How far a run has gone so far. unknown: seconds without any speed, which are missing in it, guessed: seconds filled in between two speeds */
+function distance(rows) {
+  rows = rows.filter(d => d[13] > 0); if (!rows.some(d => d[23] != null)) return null; const { line, guessed } = seconds(rows, true); let m = 0, unknown = 0;
+  for (const p of line) if (p[2] == null) unknown++; else m += p[2]; return { miles: m / 1609.344, unknown, guessed };
+}
+/* Minutes per mile from the speeds of the last ten seconds. Standing still, or nearly, has none */
+const PACE_S = 10, paceOf = (rows, now) => { const v = rows.slice(-PACE_S).filter(d => d[23] != null && now - d[13] <= PACE_S * 1000 + 500).map(d => d[23]), m = v.length ? mean(v) : 0; return m >= 1 && v[v.length - 1] >= 1 ? 3600 / m : null; };
+function fitFile(rows, run) {
+  rows = rows.filter(d => d[13] > 0); if (!rows.length) return null; const { line, slept, cut, guessed, T } = seconds(rows, run);
   const unmeasured = p => run ? p.filter(q => q[2] == null).length : 0;
   const f = fitWriter(), ts = t => t - FIT_EPOCH, start = T[0], end = T[T.length - 1] + 1, full = Array.from({ length: 28 }, (_, i) => rows.some(d => d[i] != null)), has = i => full[i], pace = line.some(p => p[2] != null), sport = run ? 1 : 2, sub = run ? 1 : 6;   // treadmill, indoor cycling
   const sure = (d, i) => d[21] === 'invalid' ? null : d[i], alpha = d => d[6] != null && d[6] <= 3 ? d[5] : null, OWN = [[0, 'DFA alpha 1', '', alpha, 5], [1, 'Skin temperature', 'C', d => sure(d, 19), 19], [2, 'Heat strain', '', d => sure(d, 20), 20]].filter(o => has(o[4]));
@@ -1299,7 +1316,7 @@ addEventListener('beforeunload', e => { if (R && !R.over) e.preventDefault(); })
 async function begin(from) {
   const s = from ? from.s : settings(); if (!s) return; const watch = s.mode === 'monitor';
   if (!demo && !dev.h.on) return say('Connect the heart rate strap first. DFA needs it.');
-  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 17`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
+  const begun = `${from ? 'continued' : 'start'} ${s.run ? 'run' : s.mode} version 18`, check = s.check && !from ? checkSteps(bike.min, bike.max) : [];
   if (!check) return say(`The bike check stays at 80 to ${CHECK_TOP} W, but this trainer reports a range of ${bike.min} to ${bike.max} W. Nothing was sent to it. The safe choice is Watch only. Switch the bike check off only if you accept that nothing is checked.`);
   armed = false; heard.length = 0; if (!demo && !watch) {
     if (!dev.t.on) return say('Connect the trainer first, or choose "Watch only".');
@@ -1312,7 +1329,7 @@ async function begin(from) {
   for (const d of R.data) if (d[29] != null) driftOf(d);   // a ride that is continued: what it compared with is in its lines
   R.c.sens = opt.sens; if (R.coach) R.coach.sens = opt.sens;
   if (demo || watch) hear(begun);
-  R.mark = R.data.length; $('card').hidden = true; untell(); $('ride').classList.toggle('run', !!s.run); $('ride').classList.toggle('multi', R.steps.length > 1); $('stop').textContent = s.run ? 'End run' : 'End ride'; $('confirm').firstChild.textContent = s.run ? 'End this run?' : 'End this ride? The trainer is released.'; $('no').textContent = s.run ? 'Keep running' : 'Keep riding'; 
+  R.mark = R.data.length; $('card').hidden = true; untell(); $('ride').classList.toggle('run', !!s.run); (s.run ? $('chartBox') : $('field').parentNode).prepend($('tell')); $('ride').classList.toggle('multi', R.steps.length > 1); $('stop').textContent = s.run ? 'End run' : 'End ride'; $('confirm').firstChild.textContent = s.run ? 'End this run?' : 'End this ride? The trainer is released.'; $('no').textContent = s.run ? 'Keep running' : 'Keep riding'; 
   $('optRide').append($('opts')); wording(!!s.run);   // one that is continued may not be what the setup page is set to
   if (from) { R.c.watts = from.watts; R.g.cap = from.cap ?? Infinity; } else if (!demo) dropRide(); backGuard(); closeAsk(); R.c.reset(R.rode); live.rr = []; live.sec = []; wantCmd = null; trainerError = ''; editor(false); $('setup').hidden = true; $('done').hidden = true; $('ride').hidden = false; scrollTo(0, 0);
   lastSec = Math.floor(Date.now() / 1000); clearInterval(timer); timer = setInterval(poll, 250); wake(); draw(); chart();
@@ -1603,7 +1620,7 @@ function draw() {
 /* The one thing a run is about: when to change the belt. Big, loud and spoken, because nobody reads small print while running */
 function tellRunner(a) {
   const up = a.by > 0, by = Math.abs(a.by).toFixed(1), box = $('tell'); note(`${up ? 'Speed up' : 'Slow down'} ${by} mph. ${a.why}`);
-  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why) || a.key === 'low'; R.reason = a.key ?? null; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000);
+  box.className = up ? 'up' : ''; box.firstChild.textContent = `${up ? '▲ Speed up' : '▼ Slow down'}\n${by} mph`; box.lastChild.textContent = a.why; box.hidden = false; R.dfaSaid = /^DFA/.test(a.why) || a.key === 'low'; R.reason = a.key ?? null; R.said = null; clearTimeout(tellRunner.timer); tellRunner.timer = setTimeout(untell, 45000); R.toldWhy = R.coach.text;
   if (up) SOUND.up(); else SOUND.down(); R.up = up; R.was = undefined; const b = R.belt; if (b) R.belt = { unit: b.unit, lo: up ? b.lo : b.unit === 'mph' ? b.lo + a.by : 0, hi: !up ? b.hi : b.unit === 'mph' ? b.hi + a.by : Infinity };
   speak(`${up ? 'Speed up' : 'Slow down'} by ${by}`, up ? () => R?.up && upHolds() : a.key ? () => R?.reason === a.key : null);
 }
@@ -1660,13 +1677,22 @@ function tellHold() {
 const speak = (text, still) => { clearTimeout(speak.timer); if (opt.voice) try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); const at = Date.now(); speak.timer = setTimeout(() => { if (Date.now() - at < 3000 && (!still || still())) speechSynthesis.speak(u); }, 1100); } catch {} };
 const untell = () => { if (R) { R.up = R.dfaSaid = false; R.reason = null; } clearTimeout(tellRunner.timer); clearTimeout(speak.timer); try { speechSynthesis.cancel(); } catch {} $('tell').hidden = true; };   // what is taken off the screen is not spoken either
 $('tell').onclick = () => { tapped(); if (R) R.said = R.easing = null; untell(); };
-/* A run shows only the two times as tiles, so the graph can be large. Heart rate and watts are lines on it. Speed and cadence are recorded, not shown.
-   Without the tile, a heart rate that stops coming in has to be said in words */
+/* A run has no box for DFA: that is a line on the graph. What the graph can't show goes in one line: paused, how long until DFA can be read, a reading
+   not to trust, DFA under the floor, and what the coach waits for. Heart rate and watts are lines on the graph too, so a heart rate that stops coming in has to be said in words */
 function drawRun(hr) {
-  const t = (id, v) => { $(id).textContent = v; };
+  const t = (id, v) => { $(id).textContent = v; }, d = R.dfa, on = R.riding && !R.held, bad = d && d.artifacts > MAX_ARTIFACTS;
   t('stepName', R.steps.length > 1 ? `${R.steps[R.i].name.slice(0, 12)}, ${R.i + 1} of ${R.steps.length}` : 'Time left'); t('eLab', toGo ? 'To go ⇄' : 'Run time ⇄');
-  if (R.riding && R.coach.text) t('why', (R.heart.text || R.coach.text) + (R.drift.now == null || R.heart.text ? '' : ` Drift ${R.drift.now < 0 ? '' : '+'}${R.drift.now.toFixed(1)}%.`));
-  if (!R.riding) { t('state', R.held ? 'Paused' : 'Get ready'); }
+  const low = on && $('state').textContent === 'DFA · Under your floor', wait = on && !d, soon = $('ringText').textContent, card = $('tell'); let coach = R.heart.text || R.coach.text;
+  if (!card.hidden && /^Hold this speed/.test(coach)) coach = card.className === 'step' ? `New step: ${R.steps[R.i].name}.` : R.toldWhy || '';   // the coach already waits for its next check, but "hold" beside "speed up" would say two things at once
+  t('state', R.held ? 'Paused.' : !R.riding ? 'Get ready.' : low ? 'DFA is under your floor.' : '');
+  if (!on) t('why', $('why').textContent.replace(/^You paused\. /, ''));
+  else t('why', [bad ? `Too many bad beats (${(d.artifacts * 100).toFixed(1)}%), so no DFA.` : d && lifted(d) ? 'DFA is lifted by a short change in heart rate.' : !wait ? '' : /^Waiting/.test($('rawLab').textContent) ? 'Waiting for heart rate.' : R.read ? `DFA is back in ${soon}.` : `First DFA reading in ${soon}.`,
+    low && coach === 'DFA under your floor.' ? '' : coach || (wait || bad ? '' : $('why').textContent), R.drift.now == null || R.heart.text ? '' : `Drift ${R.drift.now < 0 ? '' : '+'}${R.drift.now.toFixed(1)}%.`].filter(Boolean).join(' '));
+  $('field').style.background = `var(--${low ? 'floor' : 'idle'})`;
+  // Pace and distance come from the foot pod's speed. Without a pod, and with none so far, there is nothing to show
+  if (R.gone?.n !== R.data.length) R.gone = { n: R.data.length, way: distance(R.data) }; const way = R.gone.way, pace = on && fresh(pod.mph, pod.rAt) != null ? paceOf(R.data, Date.now()) : null;
+  $('tPace').hidden = $('tDist').hidden = !dev.s.device && !way; t('nPace', pace == null ? '--' : left(pace)); t('nDist', way ? (Math.floor(way.miles * 100 + 1e-6) / 100).toFixed(2) : '--');
+  t('distLab', way?.unknown > 5 ? 'Miles, part missing' : way?.guessed > 5 ? 'Miles, estimated' : 'Miles');
   if (!R.warn && dev.h.on) { if (R.riding && !R.held && R.quiet >= 5) t('warn', 'No heart rate. Check the strap.'); else if (dev.s.device && !dev.s.on) t('warn', 'Stryd lost. Reconnecting…'); }
 }
 /* Tapping the time switches between ridden and still to go */
@@ -1732,7 +1758,7 @@ function behind() {
   return out;
 }
 function chart() {
-  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : (R.s.run ? 321 + Math.max(-20, Math.min(200, innerHeight - 733)) /* a run: as tall as the phone allows */ : lite ? 252 : 170) - (dev.c.device ? 34 : 0) - (R.unsaved ? 34 : 0) - (R.s.run && R.steps.length > 1 ? 34 : 0), top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
+  const svg = $('chart'), W = svg.clientWidth || 340, lite = $('ride').classList.contains('lite'), side = matchMedia('(orientation:landscape) and (max-height:560px)').matches, H = side ? Math.max(170, Math.min(360, innerHeight - 70)) : (R.s.run ? 361 + Math.max(-20, Math.min(200, innerHeight - 733)) /* a run: as tall as the phone allows */ : lite ? 252 : 170) - (dev.c.device ? 34 : 0) - (R.unsaved ? 34 : 0) - (R.s.run && R.steps.length > 1 ? 34 : 0), top = 18, base = H - 18, now = R.el, watch = watching(), next = ahead(), past = behind(), step = R.steps[R.i], f = n => n.toFixed(1);
   const end = Math.max(now, next.length ? next[next.length - 1][1] : 0), a = zoom === 0 ? Math.max(0, now - R.t) : zoom === 1 ? Math.max(0, now - 300) : 0, b = Math.max(a + 30, zoom === 0 ? Math.max(now, a + step.dur) : zoom === 1 ? a + 1200 : end);
   const data = R.data.filter(d => d[0] >= a), x = t => (t - a) / (b - a) * W;
   // Watts from zero, heart rate and DFA each on a scale of their own
