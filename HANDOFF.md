@@ -1,6 +1,6 @@
 # Handoff: DFA Ride
 
-Written 2026-12-29, brought up to date on 2026-12-30 (UTC) for Version 18. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
+Written 2026-12-29, brought up to date on 2026-12-30 (UTC) for Version 19. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
 
 Pull requests and commits move on. Check GitHub before you rely on the state below.
 
@@ -46,8 +46,8 @@ In `index.html`:
 
 | | Version | Commit |
 |---|---|---|
-| **Live** (`main`), once #20 is merged | 18 | the merge of #20 |
-| Before it | 17 | 0e5f48a, the merge of #19 |
+| **Live** (`main`), once #21 is merged | 19 | the merge of #21 |
+| Before it | 18 | d0a88a3, the merge of #20 |
 
 The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not cover real equipment** (section 8). Version 15.4 is cleared **for observing only**: Watch only on the bike, and no relying on "speed up" in a run.
 
@@ -63,6 +63,7 @@ The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not 
 | 16 | #18 | fa8d2ce | Ticked endurance steps on the bike can hold a power target, with warnings to ease off from DFA and heart rate drift. Heart rate cap and ceiling for endurance steps on the bike and in runs, worked out from Intervals.icu. For observing only, like 15.4 |
 | 17 | #19 | see #19 | On ticked endurance steps of a run, the planned watts are the target: only low power asks for more speed, a high DFA alone never does. A "power too high" warning for endurance steps in runs and on the bike. For observing only |
 | 18 | #20 | not reviewed before release | Run screen: pace and distance instead of the DFA box, and one line for what the graph can't show. No advice and no limit changed. For observing only |
+| 19 | #21 | see #21 | Bike screen: one line instead of the DFA box, too. Runs have no DFA goal any more: "slow down" for DFA comes only under the floor. For observing only |
 
 Versions 12, 13 and 14 were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards. Version 18 was also released before its review, by the rider's decision for the evening of 2026-12-30, because Codex was at its usage limit. Codex is asked to review it afterwards.
 
@@ -162,20 +163,19 @@ python3 test/browser.py
 - **Planned watts as the target of a run, and "power too high" (Version 17):** the rider agreed to both on 2026-12-30. "Speed up" comes only when power stays under the target while heart rate and DFA are fine. The numbers are the developer's choices, not from a study, and easy to change (`POWER`):
   - Too high or too low means the three-minute average is more than 5%, and at least 10 W, outside the planned range, with two thirds of the seconds on that side and the last half minute still so. The three minutes start over with every step, a pause and a gap.
   - Too high is the last of the reasons to slow down and comes at most every ten minutes. It never delays another reason to slow down. It needs neither heart rate nor DFA. On a trainer the app controls it asks nothing: the way back is the target itself.
-  - "Speed up" also needs running (nine tenths of the time over half the target), ten minutes of running, ten minutes since the last "slow down", no drift over the limit, and DFA over the floor and not under the goal by more than the sensitivity's room, also without its worst stretch.
+  - "Speed up" also needs running (nine tenths of the time over half the target), ten minutes of running, ten minutes since the last "slow down", no drift over the limit, and DFA over the floor, also without its worst stretch.
   - **Without planned watts, Stryd or DFA there is no "speed up"** on an endurance step. "Slow down" goes on working. A run without a workout has no planned watts. A target like "up to 200 W" has no lower end.
-  - "Slow down" for a DFA under the goal stays as it was.
-- **No DFA box on the run screen (Version 18):** the rider asked for it on 2026-12-30: DFA is on the graph already, and in a run it is a warning, not the target. They wanted run pace and total distance instead. The developer's choices, easy to change:
-  - One line stays at the top for what the graph can't show: paused, the time until DFA can be read, too many bad beats, DFA lifted by a dip, DFA under the floor (red), and what the app waits for. The exact DFA number is no longer shown in a run.
+  - **No DFA goal in runs (Version 19):** the rider decided on 2026-12-30 that DFA only warns there. The goal, its button, its line on the graph and "slow down" for a DFA under it are gone. What is left are the floor and drift. "Speed up" for low power is therefore allowed closer to the floor than before. Sensitivity still sets how long the app waits and how big a change it asks for, in the run options.
+- **No DFA box on the run screen (Version 18) and the bike screen (Version 19):** the rider asked for both on 2026-12-30: DFA is on the graph already, and in a run it is a warning, not the target. They wanted run pace and total distance instead. The developer's choices, easy to change:
+  - One line stays at the top for what the graph can't show: paused, the time until DFA can be read, too many bad beats, DFA lifted by a dip, DFA under the floor (red), and what the app waits for. The exact DFA number is no longer shown in a run. On the bike the line has it whenever DFA steers the power.
   - "Speed up", "Slow down" and new steps cover the top of the graph instead of the times.
   - Pace is the average of ten seconds of the foot pod's speed. Distance is worked out like in the file for Garmin, says when part of it is estimated or missing, and never rounds up. Without a foot pod both tiles are hidden.
-  - The bike screen keeps its box, because there DFA can steer the power.
 - **No hDrop sensor:** decided against.
 - **Undecided:** whether to hide the Quick and Very quick sensitivity levels. The reviewer wants them kept out of the first rides on a real bike. Normal is the default.
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 18 passes all 296 core checks and all 108 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 19 passes all 296 core checks and all 109 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
 
 **What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
 - Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
@@ -192,19 +192,18 @@ python3 test/browser.py
 - The home screen app and a Chrome tab share the same saved ride, settings and key. The app does not notice a second copy of itself, so two rides at once would overwrite each other's saved copy. This was already so with two tabs. Use one at a time.
 - Drift says nothing about its cause: heat, too little to drink and tiredness look the same. After hard intervals the first comparison may start too high, so drift reads low. It needs the trainer's power, so in Watch only the trainer has to be connected to this app as well.
 - The DFA floor of an endurance step is the rider's setting. 0.75 is a general number, not measured on the rider.
-- The goal buttons on the main screen do not take back DFA advice given for the old goal. Changing the goal in the settings does.
 - Steps without any target stay blank on the graph of a run. A ramp is shown as its whole range.
 - If the foot pod does not offer speed and cadence, the app does not say so. It shows the pod as connected as long as power is offered, and pace and distance stay at "--".
 - The app never says that power is too low on the bike.
 - Power is checked against planned watts only. A run step planned as a speed or heart rate gets no power advice. The planned watts have to be on Stryd's own scale.
-- "Speed up" accepts a DFA that is only fine, no longer one clearly over the goal, so near that line a dip in heart rate can decide it. It only ever asks for the planned power.
+- "Speed up" accepts a DFA that is only just over the floor, so near that line a dip in heart rate can decide it. It only ever asks for the planned power.
 - The example in CORE's documentation does not match its own bytes, so the readings need comparing with CORE's own app.
 
 **Never tested on real hardware**
 - **Controlling a real trainer, in any version.** Only Watch only has been ridden, once, with an early version.
 - The bike check, flat road, stop, Pause, and lost or refused commands on a real bike.
 - **Endurance steps:** the cap and ceiling, drift, the warnings and the tap that eases off, on real rides, and whether the trainer accepts this app and another one at once.
-- Versions 15 to 18 in a real run or ride, pace and distance against the watch or the treadmill, "Speed up" and "power too high" in a real run, and spoken advice on the phone.
+- Versions 15 to 19 in a real run or ride, pace and distance against the watch or the treadmill, "Speed up" and "power too high" in a real run, and spoken advice on the phone.
 - **Using other apps:** whether the strap's heartbeats keep arriving while the app is in the background, and whether music goes on beside the hum. A separate test page with the same hum did stay awake on the rider's phone, without Bluetooth.
 - **The home screen app:** installing it on a phone, connecting sensors in it, and whether it behaves like the Chrome tab behind other apps. Chrome still runs it, so do not expect it to be more reliable there.
 - **The file for Garmin:** saving it on a phone, the start time Garmin Connect shows for it, importing a bike ride, and what Garmin shows when part of the distance is unknown. Garmin Connect has accepted one treadmill file, made on a computer. **Until these are checked, the rider also records on the watch and saves the CSV.** The app must not be the only recorder yet.
@@ -213,7 +212,7 @@ python3 test/browser.py
 
 ## 9. What to do next, in order
 
-1. **First run on Version 18, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
+1. **First run on Version 19, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
 2. **Save the file for Garmin on the phone** from that run, and later from a ride. Check the start time, the distance and the import.
 3. **Check Version 15.4's rule on real runs, and finish it before any trainer control.** Compare `dfa_a1` with `dfa_without` (the last CSV column): is the rule too strict, or does it miss dips? The reviewer also asks, before any clearance for real equipment: a missing or invalid value without the worst stretch must block a rise instead of falling back to the plain DFA, and the wrong rises that remain and the hidden floor must be solved. Check the research before changing the calculation. Until step 4 is done, advise Watch only on the bike, and go through a real Watch only ride the same way as the run.
 4. **Supervised bike tests at very easy power,** apart from a workout: take and release control, Pause, stop, lost Bluetooth, late or refused commands, closing the app, lowest watts.

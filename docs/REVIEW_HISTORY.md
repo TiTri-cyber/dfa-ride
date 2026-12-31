@@ -50,7 +50,6 @@ Known and accepted for now, for observing only. The full list with the reasons i
 
 - After Version 15.4 a dip in heart rate can still, rarely, cause a wrong rise, and can hide a DFA under the floor for up to two minutes.
 - If the value without the worst stretch is missing, `least()` falls back to the plain DFA. This **must** be fixed before any trainer control on real equipment.
-- The goal buttons on the main screen do not take back DFA advice given for the old goal.
 - Power advice needs planned watts. A run step planned as a speed or heart rate has none.
 - "Speed up" for low power accepts a DFA that is only fine, so near that line a dip in heart rate can decide it. It never asks for more than the planned power.
 - The app does not say when a foot pod offers no speed and cadence.

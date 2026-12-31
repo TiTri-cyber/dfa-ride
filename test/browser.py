@@ -6,7 +6,8 @@ from urllib.parse import urljoin
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); ARGS = sys.argv[1:]
 PAGE = next((a for a in ARGS if a.endswith('.html')), os.path.join(HERE, '..', 'index.html')); ONLY = [a for a in ARGS if not a.endswith('.html')]
-HTML = open(PAGE, encoding='utf8').read(); SEED = int(os.environ.get('SEED', 1))   # another number gives another pretend rider
+HTML = open(PAGE, encoding='utf8').read().replace('function draw() {', 'window.__R = () => R; function draw() {', 1);   # __R: the ride's numbers, also those that are not on the screen
+SEED = int(os.environ.get('SEED', 1))   # another number gives another pretend rider
 FAKE = f'let seed = {12345 * SEED}; Math.random = () => (seed = seed * 48271 % 2147483647) / 2147483647;\n' + open(os.path.join(HERE, 'fake-bluetooth.js'), encoding='utf8').read()
 SHOTS = os.environ.get('SHOTS'); TESTS = []; bad = 0
 P = lambda a, b=None: {'start': a, 'end': b or a, 'units': '%ftp'}
@@ -211,13 +212,13 @@ async def auto_pause_off_safety_pauses_stay(b):
 # ---- the ride screen ----
 @test
 async def countdown_to_the_first_reading(b):
-    p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); assert 'Waiting for heart rate' in await p.text('rawLab'), await p.text('rawLab'); await p.js('window.__nohr = false')
-    await p.ride(40, strapOnly=True); left = secs(await p.js("document.querySelector('#ringText').textContent")); assert 76 <= left <= 84, left; await p.shot('ring')
-    await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); await p.js('window.__nohr = false'); await p.ride(4, strapOnly=True); left = secs(await p.js("document.querySelector('#ringText').textContent")); assert left >= 114, f'a signal gap did not restart the countdown: {left}'
-    await p.ride(122, strapOnly=True); assert not await p.seen('ring') and float(await p.text('a1')) > .4; assert await p.text('ctl') == '--' and 'Smoothing' in await p.text('why'), await p.text('why'); await p.ride(45, strapOnly=True); assert float(await p.text('ctl')) > .4; assert await p.js('__cmds.length') == 0; return p
+    p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); assert 'Waiting for heart rate' in (await p.text('why')).replace('No heart rate', 'Waiting for heart rate'), await p.text('why'); await p.js('window.__nohr = false')
+    await p.ride(40, strapOnly=True); left = secs(await ring(p)); assert 76 <= left <= 84, left; await p.shot('ring')
+    await p.js('window.__nohr = true'); await p.ride(8, strapOnly=True); await p.js('window.__nohr = false'); await p.ride(4, strapOnly=True); left = secs(await ring(p)); assert left >= 114, f'a signal gap did not restart the countdown: {left}'
+    await p.ride(122, strapOnly=True); assert 'reading in' not in await p.text('why') and await p.js('__R().dfa?.alpha ?? 0') > .4; assert await p.js('__R().c.med') is None and 'Smoothing' in await p.text('why'), await p.text('why'); await p.ride(45, strapOnly=True); assert await p.js('__R().c.med') > .4; assert await p.js('__cmds.length') == 0; return p
 @test
 async def raw_number_stays_through_a_step_change(b):
-    p = await Page().open(b); await p.start([STEP(240, 50), STEP(900, 60)], mode='monitor', trainer=False); await p.ride(245, strapOnly=True); assert float(await p.text('a1')) > .4 and await p.text('ctl') == '--'; assert 'two minutes' not in await p.text('why'), await p.text('why'); await p.ride(45, strapOnly=True); assert float(await p.text('ctl')) > .4; return p
+    p = await Page().open(b); await p.start([STEP(240, 50), STEP(900, 60)], mode='monitor', trainer=False); await p.ride(245, strapOnly=True); assert await p.js('__R().dfa?.alpha ?? 0') > .4 and await p.js('__R().c.med') is None; assert 'two minutes' not in await p.text('why'), await p.text('why'); await p.ride(45, strapOnly=True); assert await p.js('__R().c.med') > .4; return p
 @test
 async def ridden_and_to_go(b):
     p = await Page().open(b); await p.start([STEP(120, 50), STEP(300, 60), STEP(60, 50)]); await p.ride(30); assert await p.text('eLab') == 'Ridden ⇄', await p.text('eLab'); r = secs(await p.text('nE')); await p.p.click('#eTile'); go = secs(await p.text('nE')); assert 'To go' in await p.text('eLab') and go in (480 - r, 479 - r), (go, r)   # a second can pass between the two
@@ -235,8 +236,8 @@ async def layout(b):
         p = await Page().open(b); await p.start(ride, mode=mode, trainer=mode == 'full'); await p.ride(420, strapOnly=mode == 'monitor')
         for name, w, h in (('portrait', 390, 733), ('small', 360, 640), ('landscape', 845, 390), ('landscape-browser', 845, 300)):
             await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(100); await p.shot(f'{mode}-{name}'); await p.js('scrollTo(0, 0)')
-            m = await p.js("(() => { const q = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: q('#chart').bottom, dock: q('#dock').top, trio: q('#trio').bottom, field: q('#field').bottom }; })()")
-            assert m['over'] == 0, (mode, name, m); assert m['trio'] <= m['field'], (mode, name, m)
+            m = await p.js("(() => { const q = s => document.querySelector(s).getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, chart: q('#chart').bottom, dock: q('#dock').top, line: q('#field').height }; })()")
+            assert m['over'] == 0, (mode, name, m); assert m['line'] <= 60 or name == 'landscape-browser', (mode, name, m)
             if name in ('portrait', 'landscape'): assert m['chart'] <= m['dock'] + 1, (mode, name, m)
             if SHOTS: print('   ', mode, name, {k: round(v) for k, v in m.items()})
         await p.p.set_viewport_size({'width': 390, 'height': 733}); await p.p.click('#editBtn'); assert await p.seen('edit'); await p.p.click('#eCancel'); assert not p.errors, p.errors
@@ -345,7 +346,7 @@ async def sensitivity_changes_during_a_ride(b):
 @test
 async def sensitivity_only_where_it_matters(b):
     p = await Page().open(b); await p.start(mode='monitor', trainer=False); await p.ride(10, strapOnly=True); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName') and '⇄' not in await p.text('dName'); await p.c.close()
-    p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert 'DFA goal' in await p.text('dName'); await p.p.click('#dMid'); await p.p.click('#dDown'); assert await p.text('dVal') == 'Calm' and 'sensitivity' in await p.text('dName'); await p.p.click('#dMid'); assert 'DFA goal' in await p.text('dName'); return p
+    p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert not await p.seen('dial') and await p.seen('pause'), 'a goal button in a run'; await p.p.click('#editBtn'); await p.p.click('#opts summary') if not await p.seen('oSens') else None; await p.p.select_option('#oSens', '1'); await run(p, 3, w=0); await p.end(); assert (await p.rows())[-1]['sensitivity'] == '2'; return p
 
 @test
 async def heart_rate_limits_are_suggested(b):
@@ -536,7 +537,7 @@ async def run_uses_stryd_and_never_commands(b):
     """Also with a trainer connected by mistake that sends its own power"""
     p = await Page().open(b); await start_run(p, trainer=True)
     for _ in range(5): await p.js('__pod(213, 5.4, 84)'); await p.ride(1, power=99)
-    await run(p, 60); assert not any([await p.seen(i) for i in ('tS', 'tC', 'tH', 'tP')]) and await p.seen('nL') and await p.seen('nE') and 'Stryd watts' in await p.p.text_content('#chart') and 'Heart rate' in await p.p.text_content('#chart') and 'mph' not in await p.p.inner_text('.nums') and 'peed' not in await p.p.text_content('#chart'), 'speed or cadence is on the run screen'; await run(p, 160); assert await p.text('a1') != '--', 'no DFA'
+    await run(p, 60); assert not any([await p.seen(i) for i in ('tS', 'tC', 'tH', 'tP')]) and await p.seen('nL') and await p.seen('nE') and 'Stryd watts' in await p.p.text_content('#chart') and 'Heart rate' in await p.p.text_content('#chart') and 'mph' not in await p.p.inner_text('.nums') and 'peed' not in await p.p.text_content('#chart'), 'speed or cadence is on the run screen'; await run(p, 160); assert await p.js('__R().dfa?.alpha ?? 0'), 'no DFA'
     await p.p.click('#pause'); await p.wait(); n = await p.text('nE'); await run(p, 5); assert await paused(p) and n == await p.text('nE'); await p.p.click('#pause'); await p.wait(); await run(p, 5); assert not await paused(p)
     assert await p.js('__cmds.length') == 0, 'the trainer got commands during a run'; await p.end(); assert '5.4 mph on average' in await p.text('sum') and 'Run finished' in await p.text('doneTitle')
     r = await p.rows(); x = r[50]; assert x['power_w'] == '213' and x['cadence'] == '168' and x['pod_cadence_raw'] == '84' and abs(float(x['pod_speed_mph']) - 5.4) < .02 and x['written_w'] == '', x; assert r[3]['power_w'] == '213', 'took the power of the trainer'
@@ -549,9 +550,9 @@ async def run_low_power_says_speed_up(b):
 @test
 async def run_high_dfa_alone_never_says_speed_up(b):
     """A simple run without planned watts, a workout without Stryd, power on target, and a runner who walks"""
-    p = await Page().open(b); await start_run(p, at1=400, target=.7, floor=.5); await run_at(p, 700, 205); assert not await p.seen('tell') and await p.js('__said.length') == 0 and 'No planned watts' in await p.text('why'), await p.text('why'); await p.c.close()
+    p = await Page().open(b); await start_run(p, at1=400, floor=.5); await run_at(p, 700, 205); assert not await p.seen('tell') and await p.js('__said.length') == 0 and 'No planned watts' in await p.text('why'), await p.text('why'); await p.c.close()
     for what, w, pod in (('No power readings', 0, False), ('Power 240 W, target 230–250 W', 240, True), ('Power 95 W', 95, True)):
-        p = await watt_run(b, pod=pod, target=.7, floor=.5); await run_at(p, 700, w); assert what in await p.text('why') and 'Speed up' not in await p.text('log'), (what, await p.text('why')); await p.c.close()
+        p = await watt_run(b, pod=pod, floor=.5); await run_at(p, 700, w); assert what in await p.text('why') and 'Speed up' not in await p.text('log'), (what, await p.text('why')); await p.c.close()
     return p
 @test
 async def run_high_power_says_slow_down(b):
@@ -577,14 +578,14 @@ async def run_never_says_speed_up_on_a_bad_heart_rate(b):
         if what == 'limit': await p.wait(1500); await run_at(p, 2, 205, hr=152)
         if what == 'margin': await run_at(p, 1, 205, hr=147); await p.wait(1500); assert not any('Speed up' in x for x in await p.js('__said')), 'spoken although heart rate came close to the limit'
         if what == 'power': await p.wait(1500); await run_at(p, 6, 0)
-        if what == 'dfa':   # DFA is now under what the goal allows, although over the floor
-            await p.js("() => { const f = dfaAlpha1; dfaAlpha1 = b => ({ ...f(b), without: .8 }); }"); await run_at(p, 3, 205); assert 'DFA is not clearly' in await p.text('log'), await p.text('log')
+        if what == 'dfa':   # without its worst stretch DFA is under the floor
+            await p.js("() => { const f = dfaAlpha1; dfaAlpha1 = b => ({ ...f(b), without: .45 }); }"); await run_at(p, 3, 205); assert 'DFA is not clearly' in await p.text('log'), await p.text('log')
         assert not await p.seen('tell'), what; assert 'taken back' in await p.text('log'), await p.text('log'); assert await p.js('__cmds.length') == 0
         if what != 'power': await p.c.close()
     return p
 @test
 async def run_says_slow_down(b):
-    p = await Page().open(b); await start_run(p, at1=60, runHr=200, runHard=210); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t or 'Slow down 0.2 mph DFA averaged' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
+    p = await Page().open(b); await start_run(p, at1=60, runHr=200, runHard=210); n = await p.until(400, lambda: p.seen('tell'), 1, strapOnly=True); t = (await p.text('tell')).replace('\n', ' '); assert n and ('Slow down 0.3 mph DFA' in t and 'under your floor' in t), (n, await p.text('tell')); await run(p, 1); await p.shot('tell-full')
     await p.p.click('#tell'); assert not await p.seen('tell'); await p.c.close()
     p = await Page().open(b); await start_run(p, runHr=105); n = await p.until(300, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 105' in await p.text('tell'), await p.text('tell'); await p.p.click('#pause'); assert not await p.seen('tell'), 'advice stays up during a pause'; return p
 @test
@@ -641,13 +642,13 @@ async def options_during_a_run(b):
         await p.p.click('#eApply')
     p = await Page().open(b); await pick_run(p, [W(120, 150, 210, warmup=True), W(1200, 230, 260), W(300, 150, 210, cooldown=True)]); await p.p.click('#rides button'); await start_run(p, runMin=None); await run(p, 30)
     await p.p.click('#editBtn'); t = await p.p.inner_text('#edit'); assert not any(w in t.lower() for w in ('ride', 'power now', 'dfa power', '(w)', 'erg', 'trainer', 'pedal')), t; assert 'Change this run' in t and 'Run options' in t, t
-    assert await p.js("[...document.querySelectorAll('#eFields input')].map(x => x.id + '=' + x.value).join()") == 'e_target=1,e_floor=0.75,e_runHr=150,e_runCeil=154,e_runHard=175,e_drift=5'; await p.js("document.querySelector('#edit').scrollIntoView()"); 
+    assert await p.js("[...document.querySelectorAll('#eFields input')].map(x => x.id + '=' + x.value).join()") == 'e_floor=0.75,e_runHr=150,e_runCeil=154,e_runHard=175,e_drift=5'; await p.js("document.querySelector('#edit').scrollIntoView()"); 
     if SHOTS: await p.p.screenshot(path=f'{SHOTS}/run-options.png')
-    await fill(e_runHr=180); assert 'at least the easy one' in await p.text('eErr'); await fill(e_runHr=150, e_floor=1.2); assert 'under the DFA target' in await p.text('eErr'); await fill(e_floor=.75, eM0=.3); assert 'already run' in await p.text('eErr'), await p.text('eErr')
-    await fill(eM0=1, e_target=.9); assert not await p.seen('edit') and await p.text('goalNow') == '0.90'; await run(p, 40); assert '2 of 3' in await p.text('stepName'), await p.text('stepName'); assert 'Following' not in await p.text('why')
+    await fill(e_runHr=180); assert 'at least the easy one' in await p.text('eErr'); await fill(e_runHr=150, e_floor=.8, eM0=.3); assert 'already run' in await p.text('eErr'), await p.text('eErr')
+    await fill(eM0=1); assert not await p.seen('edit') and await p.js('__R().c.floor') == .8 and not await p.p.locator('#e_target').count(); await run(p, 40); assert '2 of 3' in await p.text('stepName'), await p.text('stepName'); assert 'Following' not in await p.text('why')
     await p.p.click('#editBtn'); await p.p.uncheck('#eD1'); await fill(); await run(p, 3); assert 'Following the plan: 230–260 W' in await p.text('why') and 'follows the plan' in await p.text('log'), await p.text('why'); await p.js("document.querySelector('#tell').hidden || document.querySelector('#tell').click()")
     await p.p.click('#editBtn'); await fill(e_runHr=95, e_runCeil=95); n = await p.until(120, lambda: p.seen('tell'), 1, strapOnly=True); assert n and 'over your limit of 95' in await p.text('tell'), await p.text('tell'); assert await p.js('__cmds.length') == 0
-    await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#editBtn'); assert [await p.p.input_value('#e_' + k) for k in ('runHr', 'target')] == ['95', '0.9'], 'forgotten after closing the app'; await p.c.close()
+    await reopen(p); await p.p.click('#hBtn'); await p.wait(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#editBtn'); assert [await p.p.input_value('#e_' + k) for k in ('runHr', 'floor')] == ['95', '0.8'], 'forgotten after closing the app'; await p.c.close()
     p = await Page().open(b); await start_run(p); await run(p, 5)
     for name, w, h in (('landscape', 845, 390), ('portrait', 390, 733)): await p.p.set_viewport_size({'width': w, 'height': h}); await p.wait(1000); await p.shot('run-gear-' + name); await p.p.click('#editBtn'); assert await p.seen('edit'), name; await p.p.click('#eCancel'); await p.js('scrollTo(0, 0)')
     await p.p.click('#editBtn'); await fill(eM0=20); await run(p, 1); assert secs(await p.text('nL')) < 1200, await p.text('nL'); assert await p.js('__cmds.length') == 0; return p
@@ -656,7 +657,7 @@ async def plan_instead_of_dfa_takes_back_dfa_advice(b):
     """Review of #11: DFA advice stayed on the screen, and could still be spoken, after the runner chose the plan for this step. A warning about heart rate and a planned step stay"""
     async def apply(p, **f):
         await p.js("([f, off]) => { document.querySelector('#editBtn').click(); for (const k in f) document.querySelector('#' + k).value = f[k]; if (off) document.querySelector('#eD0').checked = false; document.querySelector('#eApply').click(); }", [f, not f]); assert not await p.seen('edit'), await p.text('eErr')
-    for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_target': 1.2})):
+    for what, at1, spoken, f in (('▲ Speed up', 200, False, {}), ('▲ Speed up', 200, True, {}), ('▼ Slow down', 60, False, {}), ('▲ Speed up', 200, False, {'e_floor': .6})):
         if 'up' in what: p = await watt_run(b, 205, runHr=200, runHard=210); n = await told(p, 60, 205)
         else: p = await Page().open(b); await start_run(p, pod=False, at1=at1, runHr=200, runHard=210); n = await p.until(720, lambda: p.seen('tell'), 1, strapOnly=True)
         assert n and what in await p.text('tell') and ('Power averaged' if 'up' in what else 'DFA') in await p.text('tell'), (what, await p.text('tell'))
@@ -745,20 +746,32 @@ async def run_layout(b):
 @test
 async def run_line_says_what_the_graph_cannot(b):
     """No DFA box in a run. Every message that was in it is in the line now, and none contradicts the card"""
-    p = await watt_run(b, target=.8, floor=.5); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
-    assert not any([await p.seen(i) for i in ('a1', 'big', 'gauge', 'trio')]), 'the DFA box is there'; await p.shot('run-line-start'); await run_at(p, 45, 240)
+    p = await watt_run(b, floor=.5); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
+    assert not any([await p.seen(i) for i in ('tC', 'tH', 'dial')]) and not await p.p.locator('#a1, #gauge, #trio').count(), 'the DFA box is there'; await p.shot('run-line-start'); await run_at(p, 45, 240)
     for _ in range(12):   # a slow computer lets real seconds slip in, and then the beats look late for a moment
         await run_at(p, 1, 240); t = await line()
         if 'First DFA reading' in t: break
     assert 'First DFA reading in 1:' in t, t; calm = await red()
     await run_at(p, 100, 240); t = await line(); assert 'reading in' not in t and 'Hold this speed' in t, t; await p.p.click('#pause'); await p.wait(); t = await line(); assert t == 'Paused. Tap Resume to go on.', t; await p.shot('run-line-paused'); await p.p.click('#pause'); await run_at(p, 130, 240)
     await p.js("() => { window.__f = dfaAlpha1; dfaAlpha1 = b => ({ ...__f(b), artifacts: .08 }); }"); await run_at(p, 2, 240); t = await line(); assert 'Too many bad beats (8.0%), so no DFA.' in t, t
-    await p.js("() => { dfaAlpha1 = b => ({ ...__f(b), alpha: .4, without: .4, artifacts: 0 }); }"); await run_at(p, 60, 240); t = await line(); assert t.count('under your floor') == 1 and await red() != calm, t; await p.shot('run-line-floor'); assert await p.js('__cmds.length') == 0; await p.c.close()
+    await p.js("() => { dfaAlpha1 = b => ({ ...__f(b), alpha: .4, without: .4, artifacts: 0 }); }"); await run_at(p, 60, 240); t = await line(); assert t.lower().count('under your floor') == 1 and await red() != calm, t; await p.shot('run-line-floor'); assert await p.js('__cmds.length') == 0; await p.c.close()
     p = await watt_run(b, 205); assert await told(p, 60, 205); t = await p.text('why'); assert 'Hold' not in t and 'Power under your target.' in t, t
     for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
         await p.p.set_viewport_size({'width': w, 'height': h}); await run_at(p, 1, 205); assert await p.seen('tell'), name; await p.shot('run-line-card-' + name)
         assert await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('#tell'), b = r('.nums'); return a.top >= b.bottom || a.left >= b.right; })()"), (name, 'the card covers the times')
     await p.p.click('#tell'); await run_at(p, 1, 205); assert 'Hold this speed' in await p.text('why'), await p.text('why'); return p
+@test
+async def bike_line_says_what_the_graph_cannot(b):
+    """The bike has the same line instead of the DFA box, and a card leaves the numbers in sight"""
+    p = await Page().open(b); await p.start(STEADY); line = lambda: p.js("document.querySelector('#field').innerText.replace(/\\s+/g, ' ').trim()"); red = lambda: p.js("getComputedStyle(document.querySelector('#field')).backgroundColor")
+    assert not await p.p.locator('#a1, #gauge, #trio').count(); t = await line(); assert 'Pedal to start. The ride starts when' in t, t; await p.ride(60); t = await line(); assert 'First DFA reading in' in t and 'does not steer' in t, t; calm = await red()
+    await p.ride(5, cad=0); t = await line(); assert t.startswith('Auto-paused. Start pedaling'), t; await p.ride(135); await p.p.click('#pause'); await p.wait(); t = await line(); assert t.startswith('Paused. Tap Resume to go on.') and 'flat-road' in t.lower(), t; await p.p.click('#pause'); await p.ride(620); t = await line(); assert 'DFA' in t and await red() == calm, t; await p.shot('bike-line')
+    await p.js("() => { window.__f = dfaAlpha1; dfaAlpha1 = b => ({ ...__f(b), artifacts: .08 }); }"); await p.ride(4); t = await line(); assert t.count('Too many bad beats (8.0%)') == 1, t
+    await p.js("() => { dfaAlpha1 = b => ({ ...__f(b), alpha: .4, without: .4, artifacts: 0 }); }"); await p.ride(60); t = await line(); assert t.lower().count('under your floor') <= 1 and await red() != calm, t; await p.shot('bike-line-floor'); await p.c.close()
+    p = await guide(b, 'monitor'); await p.p.click('#skip'); await p.ride(320, power=146, hr=125); assert await p.until(180, lambda: p.seen('tell'), 5, power=165, hr=125)
+    for name, w, h in (('portrait', 390, 733), ('landscape', 845, 390)):
+        await p.p.set_viewport_size({'width': w, 'height': h}); await p.ride(1, power=165, hr=125); await p.shot('bike-card-' + name); assert await p.js("(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('#tell'), b = r('.nums'); return a.top >= b.bottom || a.left >= b.right; })()"), name
+    return p
 @test
 async def run_pace_and_distance(b):
     """From the foot pod's speed, and the same distance as in the file for Garmin, also after a gap and a pause"""
@@ -767,7 +780,7 @@ async def run_pace_and_distance(b):
     await p.p.click('#pause'); await p.wait(); d = await p.text('nDist'); assert await p.text('nPace') == '--'; await run(p, 30, mph=6); assert await p.text('nDist') == d, 'distance during a pause'; await p.p.click('#pause'); await p.wait(); await run(p, 20, mph=6); d = float(await p.text('nDist'))
     await p.end(); _, s = await fit(p, '#fit'); assert 0 <= s[9] / 100 / 1609.344 - d < .015, (s[9], d); await p.c.close()
     p = await Page().open(b); await start_run(p, pod=False); await run(p, 5, w=0); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('nE'), 'tiles for what no pod measures'; await p.c.close()
-    p = await Page().open(b); await p.start(STEADY); await p.ride(5); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('big') and await p.seen('trio'), 'the bike screen changed'; return p
+    p = await Page().open(b); await p.start(STEADY); await p.ride(5); assert not await p.seen('tPace') and not await p.seen('tDist') and await p.seen('tC') and await p.seen('dial'), 'the bike has other tiles'; return p
 
 # ---- CORE body temperature ----
 WARM = [0x37, *(3865).to_bytes(2, 'little'), *(3420).to_bytes(2, 'little'), 0, 0, 0x23, 120, 39]
@@ -806,8 +819,8 @@ async def core_never_changes_the_power(b):
     assert out[0] == out[1], 'the test itself does not repeat'; assert out[0] == out[2] == out[3], 'the watts differ'; assert len(set(out[0])) > 5; return p
 async def reads(p):
     """In a run the line at the top says when DFA can't be read"""
-    t = await p.text('why'); return await p.seen('why') and await p.text('a1') != '--' and not any(x in t for x in ('First DFA reading', 'DFA is back in', 'Waiting for heart rate', 'no DFA'))
-async def ring(p): return await p.js("document.querySelector('#ringText').textContent")
+    t = await p.text('why'); return await p.seen('why') and await p.js('!!__R().dfa') and not any(x in t for x in ('First DFA reading', 'DFA is back in', 'Waiting for heart rate', 'no DFA'))
+async def ring(p): t = await p.text('why'); return t.split(' in ')[1][:4] if 'reading in' in t or 'back in' in t else '0:00'
 async def other_app(p, secs, lose=(0, 0), then=3, w=213):
     """The rider opens another app for a while: no timers run, the clock and the strap go on"""
     await p.js('n => __sleep(n, { strapOnly: true })', secs); await p.p.clock.fast_forward(secs * 1000); await p.js('l => __wakeUp(l)', list(lose)); await run(p, then, w=w)
@@ -815,7 +828,7 @@ async def other_app(p, secs, lose=(0, 0), then=3, w=213):
 async def run_dfa_is_there_after_another_app(b):
     p = await Page().open(b); await start_run(p); await run(p, 150); assert await reads(p)
     for secs in (30, 90, 200):
-        await other_app(p, secs); assert await reads(p), f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("rawLab")}'
+        await other_app(p, secs); assert await reads(p), f'{secs} s in another app: all beats arrived, but no DFA. {await ring(p)} {await p.text("why")}'
         assert 'No heart rate' not in await p.text('warn'), await p.text('warn'); await run(p, 10)
     assert not await paused(p) and await p.js('__cmds.length') == 0; await p.end(); r = await p.rows(); assert max(len(x['rr_ms'].split()) for x in r) > 200, 'the late beats are not in the CSV'; assert 'page stood still' in ' '.join(x['events'] for x in r); return p
 @test
@@ -832,7 +845,7 @@ async def run_beats_lost_in_another_app_count_down_honestly(b):
 @test
 async def another_app_still_pauses_a_controlled_ride(b):
     p = await Page().open(b); await p.start(STEADY); await p.ride(200); await other_app(p, 60, then=0); assert await paused(p), 'a controlled ride went on'; await p.wait(1000); assert await p.asked() == 'flat'
-    await p.p.click('#pause'); await p.wait(); await p.ride(20); assert not await p.seen('a1'), 'beats from before the pause count'; return p
+    await p.p.click('#pause'); await p.wait(); await p.ride(20); assert not await reads(p), 'beats from before the pause count'; return p
 @test
 async def run_clock_catches_up_after_another_app(b):
     """The clock, the steps and the CSV go on by the time the page slept. Only the step the runner is in now is told"""
@@ -906,9 +919,9 @@ async def a_short_dip_in_heart_rate_never_asks_for_more(b):
     # one dip of 20 s in a steady, hard effort: DFA stays high for two minutes, but neither the voice nor the bike goes up because of it
     async def dip(p, secs, **o):
         for i in range(secs): await p.ride(1, hr=125, hard=30 * math.sin(math.pi * (i + .5) / 20) if 0 <= i < 20 else 0, **o)
-    p = await Page().open(b); await start_run(p, pod=False, target=.75, floor=.5, runHr=170); await p.ride(560, strapOnly=True, hr=125, hard=0); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
-    await dip(p, 100, strapOnly=True); assert await p.text('rawLab') == 'Lifted by a short change in heart rate' and float(await p.text('a1')) > 1.1, (await p.text('rawLab'), await p.text('a1')); assert 'lifted by a short change' in await p.text('why') and await p.seen('why'), await p.text('why'); await p.shot('run-lifted')
-    await p.ride(60, strapOnly=True, hr=125, hard=0); assert await p.js('__said.length') == 0, await p.js('__said'); assert await p.text('rawLab') == 'Raw 2-minute measurement', await p.text('rawLab')
+    p = await Page().open(b); await start_run(p, pod=False, floor=.5, runHr=170); await p.ride(560, strapOnly=True, hr=125, hard=0); assert 'lifted' not in await p.text('why'), await p.text('why')
+    await dip(p, 100, strapOnly=True); assert await p.js('__R().dfa?.alpha ?? 0') > 1.1; assert 'lifted by a short change' in await p.text('why') and await p.seen('why'), await p.text('why'); await p.shot('run-lifted')
+    await p.ride(60, strapOnly=True, hr=125, hard=0); assert await p.js('__said.length') == 0, await p.js('__said'); assert 'lifted' not in await p.text('why'), await p.text('why')
     await p.end(); r = [x for x in await p.rows() if x['dfa_a1']]; high = [x for x in r if float(x['dfa_a1']) > 1.1]; assert len(high) > 80 and all(float(x['dfa_without']) < .95 for x in high), (len(high), max(x['dfa_without'] for x in high)); assert await p.js('__cmds.length') == 0; await p.c.close()
     p = await Page().open(b); await p.start(STEADY, target=.8, floor=.5); await p.ride(700, hr=125, hard=0); w = await p.asked(); await dip(p, 130); again = await p.asked(); await p.end(); r = await p.rows(); assert again <= w and any('not clearly above' in x['status'] for x in r), (w, again, [x['status'] for x in r[-130::10]]); return p
 
@@ -939,13 +952,13 @@ async def endurance_step_warns_and_one_tap_eases_off(b):
     n = await p.until(400, lambda: p.seen('ask'), 5, hr=125, hard=0); assert n, 'no warning'; assert 'under your floor' in await p.text('askText') and '136 W' in await p.text('askYes'), await p.text('askText'); assert await p.asked() == 146; await p.shot('endurance-warning')
     await p.p.click('#askYes'); await p.ride(5, hr=125, hard=0); assert await p.asked() == 136, await p.asked(); assert 'under your floor' in await p.text('why')
     assert await p.js("document.querySelector('#mDfa').disabled"); await p.ride(200, hr=125, hard=0); assert await p.asked() == 136 and not await p.seen('ask')
-    await p.p.click('#skip'); await p.ride(5, hr=125, hard=0); assert await p.asked() == 122 and await p.text('goalLab') == 'Goal', await p.asked(); await p.ride(400, hr=125, hard=0); assert not await p.seen('ask'), 'a warning on a step that is not ticked'
+    await p.p.click('#skip'); await p.ride(5, hr=125, hard=0); assert await p.asked() == 122, await p.asked(); await p.ride(400, hr=125, hard=0); assert not await p.seen('ask'), 'a warning on a step that is not ticked'
     await p.end(); r = await p.rows(); assert {x['endurance_step'] for x in r if x['step'] == '2'} == {'1'} and {x['endurance_step'] for x in r if x['step'] != '2'} == {'0'}; return p
 @test
 async def endurance_drift_warns_in_watch_only(b):
-    p = await guide(b, 'monitor'); await p.js("window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } })"); await p.ride(600, power=110, hr=115); await p.ride(650, power=146, hr=125); assert await p.text('goalNow') == '+0.0%', await p.text('goalNow'); await p.ride(150, power=146, hr=134); assert not await p.seen('tell'); 
+    p = await guide(b, 'monitor'); await p.js("window.__said = []; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak: u => __said.push(u.text) } })"); await p.ride(600, power=110, hr=115); await p.ride(650, power=146, hr=125); assert await p.js('__R().drift.now') == 0 and '+0.0%' in await p.text('why'), await p.text('why'); await p.ride(150, power=146, hr=134); assert not await p.seen('tell'); 
     n = await p.until(200, lambda: p.seen('tell'), 5, power=146, hr=134); assert n and 'drifted' in await p.text('tell') and 'Ease off' in await p.text('tell'), (n, await p.text('tell')); await p.shot('endurance-drift-watch-only'); assert any('Ease off' in x for x in await p.js('__said'))
-    await p.ride(10, power=120, hr=134); await p.ride(30, power=120, hr=134); assert not await p.seen('tell') and await p.text('goalNow') == '--', 'still warns after the power went down'
+    await p.ride(10, power=120, hr=134); await p.ride(30, power=120, hr=134); assert not await p.seen('tell') and await p.js('__R().drift.now') is None, 'still warns after the power went down'
     assert await p.js('__cmds.length') == 0; await p.end(); assert 'drifted by up to' in await p.text('sum'), await p.text('sum'); r = await p.rows(); assert max(float(x['hr_drift_pct'] or 0) for x in r) >= 5; return p
 @test
 async def endurance_heart_rate_cap(b):
@@ -971,7 +984,7 @@ async def run_heart_rate_from_before_a_sleep_does_not_count(b):
 @test
 async def run_drift_says_slow_down(b):
     """Stryd's watts stay the same and heart rate climbs"""
-    p = await Page().open(b); await start_run(p, at1=400, target=.7, floor=.5)
+    p = await Page().open(b); await start_run(p, at1=400, floor=.5)
     async def go(n, hr):
         for _ in range(n): await p.js("hr => { __sec({ strapOnly: true, hr }); __pod(213, 5.4, 84); }", hr); await p.wait(1000)
     await go(905, 125); assert 'Drift +0.0%' in await p.text('why'), await p.text('why')
@@ -988,8 +1001,8 @@ async def endurance_warning_goes_with_its_reason(b):
     assert await p.until(500, lambda: p.seen('ask'), 5, hr=125, hard=0); w = await p.asked(); await p.p.click('#pause'); await p.wait(); assert not await p.seen('ask'), 'still asks on Pause'; await p.p.click('#pause'); await p.ride(60, hr=125, hard=0); assert await p.asked() <= w and not await p.seen('ask'); return p
 @test
 async def endurance_drift_goes_on_after_a_reload(b):
-    p = await guide(b, 'full'); await p.p.click('#skip'); await p.ride(910, hr=125); assert await p.text('goalNow') == '+0.0%', await p.text('goalNow'); await p.p.reload(); await p.wait(); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#pause'); await p.wait()
-    await p.ride(5, hr=135); assert await p.text('goalNow') == '--' and await p.text('goalLab') == 'HR drift', await p.text('goalNow'); await p.ride(640, hr=135); assert await p.text('goalNow') == '+8.0%', await p.text('goalNow'); assert await p.seen('ask'); return p
+    p = await guide(b, 'full'); await p.p.click('#skip'); await p.ride(910, hr=125); assert await p.js('__R().drift.now') == 0 and '+0.0%' in await p.text('why'), await p.text('why'); await p.p.reload(); await p.wait(); await p.connect(); await p.p.click('#resumeBtn'); await p.wait(); await p.p.click('#pause'); await p.wait()
+    await p.ride(5, hr=135); assert await p.js('__R().drift.now') is None and 'Drift' in await p.text('why'), await p.text('why'); await p.ride(640, hr=135); assert await p.js('__R().drift.now') == 8, await p.js('__R().drift.now'); assert await p.seen('ask'); return p
 @test
 async def endurance_eased_ramp_never_goes_over_its_plan(b):
     p = await guide(b, 'full', steps=[STEP(1800, 70, 40, 'Down', True)], floor=.9); await p.p.click('#editBtn'); await p.p.check('#eD0'); await p.p.click('#eApply'); await p.ride(460, hr=125, hard=0); assert await p.seen('ask'), await p.text('why'); await p.p.click('#askYes'); await p.ride(5, hr=125); w = await p.asked()
@@ -998,7 +1011,7 @@ async def endurance_eased_ramp_never_goes_over_its_plan(b):
 async def endurance_setup_and_settings(b):
     p = await Page().open(b); assert not await p.seen('drift') and await p.p.input_value('#ticked') == 'dfa'; await p.p.select_option('#ticked', 'guide'); assert await p.seen('drift') and 'Power target' in await p.text('startLab'); await p.shot('endurance-setup')
     await p.mode('run'); assert not await p.seen('ticked') and await p.seen('runCeil') and not await p.seen('hrceil'); await p.mode('full'); await p.start(None, 'full', wu=0, start=160, max=155); await p.ride(60, hr=120); assert await p.asked() == 160, await p.asked()   # the highest DFA power says nothing about a power target
-    await p.p.click('#editBtn'); assert await p.seen('e_drift') and not await p.seen('e_watts') and 'warnings' in await p.text('eTicked'); await p.p.fill('#e_drift', '7'); await p.p.uncheck('#eD0'); await p.p.click('#eApply'); await p.ride(3, hr=120); assert await p.text('goalLab') == 'Goal' and await p.asked() == 160
+    await p.p.click('#editBtn'); assert await p.seen('e_drift') and not await p.seen('e_watts') and 'warnings' in await p.text('eTicked'); await p.p.fill('#e_drift', '7'); await p.p.uncheck('#eD0'); await p.p.click('#eApply'); await p.ride(3, hr=120); assert 'Drift' not in await p.text('why') and await p.asked() == 160
     await p.p.reload(); await p.wait(); assert await p.p.input_value('#ticked') == 'guide' and await p.p.input_value('#mode') == 'monitor'; return p
 
 async def main():
