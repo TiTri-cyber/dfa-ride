@@ -24,7 +24,7 @@ Report only defects that affect correctness, reliability, rider safety, data int
 ### DFA and advice
 - DFA uses only unbroken heartbeats. Lost or late beats, artifacts and gaps are never hidden or counted as good data.
 - More power, or "speed up", needs a current reading that is valid and high enough, also without its worst stretch (`dfa_without`). On an endurance step of a run, "speed up" needs measured power under the planned watts too: a high DFA alone, or missing data, never asks for more.
-- Advice and queued speech are withdrawn when their reason goes: signal lost, limit reached, goal changed, step changed, Pause, End, or the page slept.
+- Advice and queued speech are withdrawn when their reason goes: signal lost, limit reached, floor changed, step changed, Pause, End, or the page slept.
 
 ### Time and recording
 - The clock, steps, pauses and recovery stay right after a stop, reload, late timer or sleeping page, whichever timer fires first.
