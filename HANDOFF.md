@@ -1,6 +1,6 @@
 # Handoff: DFA Ride
 
-Written 2026-12-29, brought up to date on 2026-12-30 (UTC) for Version 17. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
+Written 2026-12-29, brought up to date on 2026-12-30 (UTC) for Version 18. This repository is public, so nothing personal about the rider is in this file: no name, gear, training numbers, schedule or ride data. **Ask the rider for those.** In this file "the rider" is the owner of the app, who is not a programmer.
 
 Pull requests and commits move on. Check GitHub before you rely on the state below.
 
@@ -36,7 +36,7 @@ In `index.html`:
   - `Coach`: treadmill advice. `SENS`: sensitivity levels. `checkSteps`, `checkResult`, `rideReport`: bike check and report. `heartLimits`: suggested heart rate limits from the threshold in Intervals.icu
   - `Drift`: how far heart rate has climbed at the same power on ticked endurance steps. `Ease`: when to say "ease off" there. Neither changes the power. `HeartCap`: the heart rate cap and ceiling of endurance steps
   - `PowerTarget`: whether the measured power stays over or under the planned watts of an endurance step
-  - `unbroken`: decides whether heartbeats that arrived late, in one bunch, still count. `fitFile`: the file for Garmin
+  - `unbroken`: decides whether heartbeats that arrived late, in one bunch, still count. `fitFile`: the file for Garmin. `seconds` works out the speed of every second for it and for `distance`, the miles on the run screen, so the two agree
 - **The second script** holds the screen, Bluetooth and the ride. `second()` runs once a second. `ask()` is the only place that writes to the trainer, and `mayWrite()` is its gate. `stayAwake()` plays a hum too quiet to hear, so Chrome does not put the page to sleep. `catchUp()` moves the clock of a run on after a sleep.
 - One second of a ride is one CSV line. The column order is in `COLS`. The `events` column records every trainer command with its answer, lost connections, pauses and taps.
 
@@ -46,8 +46,8 @@ In `index.html`:
 
 | | Version | Commit |
 |---|---|---|
-| **Live** (`main`), once #19 is merged | 17 | the merge of #19 |
-| Before it | 16 | 1c292fd0d5af8bf77aa38081029eb71607decdcb |
+| **Live** (`main`), once #20 is merged | 18 | the merge of #20 |
+| Before it | 17 | 0e5f48a, the merge of #19 |
 
 The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not cover real equipment** (section 8). Version 15.4 is cleared **for observing only**: Watch only on the bike, and no relying on "speed up" in a run.
 
@@ -62,8 +62,9 @@ The ChatGPT reviewer cleared Versions 14.1 to 15.4 as software. **That does not 
 | 15.5 | #17 | see #17 | Can be installed on the home screen. Nothing else in the app changed, so what 15.4 is cleared for stays the same |
 | 16 | #18 | fa8d2ce | Ticked endurance steps on the bike can hold a power target, with warnings to ease off from DFA and heart rate drift. Heart rate cap and ceiling for endurance steps on the bike and in runs, worked out from Intervals.icu. For observing only, like 15.4 |
 | 17 | #19 | see #19 | On ticked endurance steps of a run, the planned watts are the target: only low power asks for more speed, a high DFA alone never does. A "power too high" warning for endurance steps in runs and on the bike. For observing only |
+| 18 | #20 | not reviewed before release | Run screen: pace and distance instead of the DFA box, and one line for what the graph can't show. No advice and no limit changed. For observing only |
 
-Versions 12, 13 and 14 were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards.
+Versions 12, 13 and 14 were merged without clearance, as a one-time exception the rider chose because the reviewer was at its usage limit. They were reviewed afterwards. Version 18 was also released before its review, by the rider's decision for the evening of 2026-12-30, because Codex was at its usage limit. Codex is asked to review it afterwards.
 
 ## 4. Open pull requests and branches
 
@@ -106,7 +107,7 @@ python3 test/browser.py
   - All tests and GitHub Actions pass on that same commit.
   - The developer agrees, and it holds only what the rider suggested or approved. If anything is unclear, ask.
   - The timing rule below is met.
-- The exception for Versions 12 to 14 was for that night only.
+- The exceptions for Versions 12 to 14, and for Version 18, were for those nights only.
 - Never merge shortly before or during a ride or run. Ask the rider for the usual times, and ask whether the day's workout is done before every release.
 
 **Reviewer**
@@ -164,12 +165,17 @@ python3 test/browser.py
   - "Speed up" also needs running (nine tenths of the time over half the target), ten minutes of running, ten minutes since the last "slow down", no drift over the limit, and DFA over the floor and not under the goal by more than the sensitivity's room, also without its worst stretch.
   - **Without planned watts, Stryd or DFA there is no "speed up"** on an endurance step. "Slow down" goes on working. A run without a workout has no planned watts. A target like "up to 200 W" has no lower end.
   - "Slow down" for a DFA under the goal stays as it was.
+- **No DFA box on the run screen (Version 18):** the rider asked for it on 2026-12-30: DFA is on the graph already, and in a run it is a warning, not the target. They wanted run pace and total distance instead. The developer's choices, easy to change:
+  - One line stays at the top for what the graph can't show: paused, the time until DFA can be read, too many bad beats, DFA lifted by a dip, DFA under the floor (red), and what the app waits for. The exact DFA number is no longer shown in a run.
+  - "Speed up", "Slow down" and new steps cover the top of the graph instead of the times.
+  - Pace is the average of ten seconds of the foot pod's speed. Distance is worked out like in the file for Garmin, says when part of it is estimated or missing, and never rounds up. Without a foot pod both tiles are hidden.
+  - The bike screen keeps its box, because there DFA can steer the power.
 - **No hDrop sensor:** decided against.
 - **Undecided:** whether to hide the Quick and Very quick sensitivity levels. The reviewer wants them kept out of the first rides on a real bike. Normal is the default.
 
 ## 8. Known problems and what is untested
 
-**Tests:** Version 17 passes all 293 core checks and all 106 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
+**Tests:** Version 18 passes all 296 core checks and all 108 browser tests with both pretend riders. No test is known to fail. Three browser tests, `ridden_and_to_go`, `sensitivity_changes_during_a_ride` and `auto_pause_off_standing_still_never_earns_a_raise`, have failed now and then because of timing and passed when repeated. The first was loosened in Version 15.
 
 **What the first real treadmill run showed** (on Version 14.1, compared with a watch on the same strap)
 - Heart rate, Stryd watts, speed and cadence, and CORE readings arrive in the app and match the watch. The same sensors were behind both, so this checks the reception, not the accuracy of the sensors.
@@ -179,7 +185,7 @@ python3 test/browser.py
 
 **Known gaps**
 - **A sudden dip in heart rate and its return can hold DFA falsely high for up to two minutes.** Found in the first real run, where it looked like a real change in heart rate and not a strap error. Version 15.4 reduces the harm and does not remove it:
-  - The DFA shown is unchanged, and the screen says "Lifted by a short change in heart rate". Going up also needs DFA to be above goal + band without the quarter of the beats that lifts it most. On the bike that holds for every sampled reading of the last minute (every 5 seconds, at least 8) and the current one, in a run for the four-minute average and the current one.
+  - The DFA shown is unchanged, and the screen says that it is lifted by a short change in heart rate. Going up also needs DFA to be above goal + band without the quarter of the beats that lifts it most. On the bike that holds for every sampled reading of the last minute (every 5 seconds, at least 8) and the current one, in a run for the four-minute average and the current one.
   - **Still possible:** a wrong rise after a single dip (0 to 4 of 74 simulated pairs, before 25 to 35), after two dips within two minutes, or after one much longer than 30 seconds.
   - **Not solved:** a lifted DFA can hide a DFA under the floor for up to two minutes. The heart rate limits still act.
   - **The price:** the app goes up later and less often. A quarter of the beats and the last minute are the developer's choices, not from a study.
@@ -188,7 +194,7 @@ python3 test/browser.py
 - The DFA floor of an endurance step is the rider's setting. 0.75 is a general number, not measured on the rider.
 - The goal buttons on the main screen do not take back DFA advice given for the old goal. Changing the goal in the settings does.
 - Steps without any target stay blank on the graph of a run. A ramp is shown as its whole range.
-- If the foot pod does not offer speed and cadence, the app does not say so. It shows the pod as connected as long as power is offered.
+- If the foot pod does not offer speed and cadence, the app does not say so. It shows the pod as connected as long as power is offered, and pace and distance stay at "--".
 - The app never says that power is too low on the bike.
 - Power is checked against planned watts only. A run step planned as a speed or heart rate gets no power advice. The planned watts have to be on Stryd's own scale.
 - "Speed up" accepts a DFA that is only fine, no longer one clearly over the goal, so near that line a dip in heart rate can decide it. It only ever asks for the planned power.
@@ -198,7 +204,7 @@ python3 test/browser.py
 - **Controlling a real trainer, in any version.** Only Watch only has been ridden, once, with an early version.
 - The bike check, flat road, stop, Pause, and lost or refused commands on a real bike.
 - **Endurance steps:** the cap and ceiling, drift, the warnings and the tap that eases off, on real rides, and whether the trainer accepts this app and another one at once.
-- Versions 15 to 17 in a real run or ride, "Speed up" and "power too high" in a real run, and spoken advice on the phone.
+- Versions 15 to 18 in a real run or ride, pace and distance against the watch or the treadmill, "Speed up" and "power too high" in a real run, and spoken advice on the phone.
 - **Using other apps:** whether the strap's heartbeats keep arriving while the app is in the background, and whether music goes on beside the hum. A separate test page with the same hum did stay awake on the rider's phone, without Bluetooth.
 - **The home screen app:** installing it on a phone, connecting sensors in it, and whether it behaves like the Chrome tab behind other apps. Chrome still runs it, so do not expect it to be more reliable there.
 - **The file for Garmin:** saving it on a phone, the start time Garmin Connect shows for it, importing a bike ride, and what Garmin shows when part of the distance is unknown. Garmin Connect has accepted one treadmill file, made on a computer. **Until these are checked, the rider also records on the watch and saves the CSV.** The app must not be the only recorder yet.
@@ -207,7 +213,7 @@ python3 test/browser.py
 
 ## 9. What to do next, in order
 
-1. **First run on Version 17, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
+1. **First run on Version 18, to observe only,** with the watch recording as well. Open other apps during it, with and without music, then read the CSV: did the heartbeats keep arriving, did the clock fit, did DFA come back? If the beats do not arrive in the background, a small Android app is the fallback. Discuss that with the rider first. Files come in chat, never into the repository.
 2. **Save the file for Garmin on the phone** from that run, and later from a ride. Check the start time, the distance and the import.
 3. **Check Version 15.4's rule on real runs, and finish it before any trainer control.** Compare `dfa_a1` with `dfa_without` (the last CSV column): is the rule too strict, or does it miss dips? The reviewer also asks, before any clearance for real equipment: a missing or invalid value without the worst stretch must block a rise instead of falling back to the plain DFA, and the wrong rises that remain and the hidden floor must be solved. Check the research before changing the calculation. Until step 4 is done, advise Watch only on the bike, and go through a real Watch only ride the same way as the run.
 4. **Supervised bike tests at very easy power,** apart from a workout: take and release control, Pause, stop, lost Bluetooth, late or refused commands, closing the app, lowest watts.
