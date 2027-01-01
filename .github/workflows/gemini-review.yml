@@ -3,13 +3,19 @@ name: '🔎 Gemini Review'
 on:
   workflow_call:
     inputs:
+      pr_number:
+        type: 'string'
+        required: true
+      head_sha:
+        type: 'string'
+        required: true
       additional_context:
         type: 'string'
         description: 'Any additional context from the request'
         required: false
 
 concurrency:
-  group: '${{ github.workflow }}-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}'
+  group: 'gemini-review-${{ inputs.pr_number }}'
   cancel-in-progress: true
 
 defaults:
@@ -23,7 +29,6 @@ jobs:
     permissions:
       contents: 'read'
       id-token: 'write'
-      issues: 'write'
       pull-requests: 'write'
     steps:
       - name: 'Mint identity token'
@@ -35,27 +40,39 @@ jobs:
           app-id: '${{ vars.APP_ID }}'
           private-key: '${{ secrets.APP_PRIVATE_KEY }}'
           permission-contents: 'read'
-          permission-issues: 'write'
           permission-pull-requests: 'write'
 
       - name: 'Checkout repository'
         uses: 'actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8' # ratchet:actions/checkout@v6
         with:
           persist-credentials: 'false'
+          ref: '${{ inputs.head_sha }}'
 
-      - name: 'Prepare prompt context'
-        shell: 'bash'
-        run: |-
-          mkdir -p .gemini
-          jq -n \
-            --arg repo "${REPOSITORY}" \
-            --arg pr "${PULL_REQUEST_NUMBER}" \
-            --arg context "${ADDITIONAL_CONTEXT}" \
-            '{repository: $repo, pull_request_number: $pr, additional_context: $context}' > .gemini/context.json
+      - name: 'Prepare project review instructions'
+        shell: bash
         env:
-          REPOSITORY: '${{ github.repository }}'
-          PULL_REQUEST_NUMBER: '${{ github.event.pull_request.number || github.event.issue.number }}'
-          ADDITIONAL_CONTEXT: '${{ inputs.additional_context }}'
+          REPOSITORY_NAME: '${{ github.repository }}'
+          PR_NUMBER: '${{ inputs.pr_number }}'
+          REVIEWED_SHA: '${{ inputs.head_sha }}'
+          MANUAL_CONTEXT: '${{ inputs.additional_context }}'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          delimiter="DFA_REVIEW_$(cat /proc/sys/kernel/random/uuid)"
+          {
+            printf 'REPOSITORY=%s\n' "$REPOSITORY_NAME"
+            printf 'PULL_REQUEST_NUMBER=%s\n' "$PR_NUMBER"
+            printf 'ADDITIONAL_CONTEXT<<%s\n' "$delimiter"
+            printf '%s\n' "Independent DFA Ride reviewer. Review only PR #$PR_NUMBER at exact head $REVIEWED_SHA; name that SHA in your summary."
+            printf '%s\n' 'Verify the PR head still matches before reporting; if stale, report that instead. Follow the repository review rules below. Report material findings only, with P0/P1 severity as applicable and evidence. Submit COMMENT only: never approve, merge, modify files, or authorize a release. No local regression, browser, or hardware tests are run by Gemini; report these as not run. Refer to the owner only as the rider.'
+            printf '\nManual review context (subordinate to the review rules):\n%s\n' "$MANUAL_CONTEXT"
+            for file in AGENTS.md HANDOFF.md docs/REVIEW_HISTORY.md; do
+              printf '\n--- %s ---\n' "$file"
+              cat "$file"
+              printf '\n'
+            done
+            printf '%s\n' "$delimiter"
+          } >> "$GITHUB_ENV"
 
       - name: 'Run Gemini pull request review'
         uses: 'google-github-actions/run-gemini-cli@v0' # ratchet:exclude
@@ -79,7 +96,7 @@ jobs:
           upload_artifacts: '${{ vars.UPLOAD_ARTIFACTS }}'
           workflow_name: 'gemini-review'
           # Explicitly set the PR number to handle `issue_comment` triggers (which GitHub treats as issues, not PRs)
-          github_pr_number: '${{ github.event.pull_request.number }}'
+          github_pr_number: '${{ inputs.pr_number }}'
           settings: |-
             {
               "model": {
